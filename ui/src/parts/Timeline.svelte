@@ -199,7 +199,7 @@
     null, { label: T('Delete marker'), danger: true, run: () => st.edit({ op: 'remove_marker', id: m.id }) }, { label: T('Delete all beat markers'), run: () => st.edit({ op: 'clear_markers', kinds: ['beat', 'downbeat', 'drop', 'section'] }) },
   ])
   const color = (m: any) => m.color || ({ beat: 'var(--fg3)', downbeat: 'var(--info)', drop: '#e145c8', section: 'var(--ok)' } as any)[m.kind] || 'var(--accent2)'
-  const label = (c: Clip) => (c.content.type === 'placeholder' ? T('Drop media: {0}', c.content.label) : c.name)
+  const label = (c: Clip) => (c.content.type === 'placeholder' ? T('Drop media: {0}', c.content.label) : c.content.type === 'text' ? c.content.text.text.replace(/\s+/g, ' ').trim() || c.name : c.name)
   const toolbar = ['split', 'delete', 'duplicate', 'freeze', 'speed', 'nest', 'marker'] as const, icons: Record<string, string> = { split: 'split', delete: 'trash', duplicate: 'copy', freeze: 'image', speed: 'clock', nest: 'nest', marker: 'marker' }
 </script>
 <section class="tl" dir="ltr" aria-label={T('Timeline')}>

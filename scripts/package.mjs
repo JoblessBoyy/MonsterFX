@@ -13,7 +13,7 @@ rmSync(dir, { recursive: true, force: true }); rmSync(dir + '.zip', { force: tru
 copyFileSync(join(rel, 'MonsterFX.exe'), join(dir, 'MonsterFX.exe'))
 if (existsSync(join(rel, 'WebView2Loader.dll'))) copyFileSync(join(rel, 'WebView2Loader.dll'), join(dir, 'WebView2Loader.dll'))
 for (const d of ['ffmpeg', 'licenses', 'sample']) cpSync(join(root, 'vendor', d), join(dir, d), { recursive: true })
-execFileSync(...(process.platform === 'win32' ? ['tar', ['-a', '-cf', name + '.zip', name]] : ['zip', ['-qr9', name + '.zip', name]]), { cwd: out, stdio: 'inherit' })
+execFileSync(...(process.platform === 'win32' ? ['C:\\Windows\\System32\\tar.exe', ['-a', '-cf', name + '.zip', name]] : ['zip', ['-qr9', name + '.zip', name]]), { cwd: out, stdio: 'inherit' })
 rmSync(dir, { recursive: true })
 writeFileSync(join(out, 'SHA256SUMS.txt'), readdirSync(out).filter((f) => /\.(exe|zip)$/.test(f)).map((f) => createHash('sha256').update(readFileSync(join(out, f))).digest('hex') + '  ' + f + '\n').join(''))
 console.log(readFileSync(join(out, 'SHA256SUMS.txt'), 'utf8'))

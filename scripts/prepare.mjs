@@ -12,7 +12,7 @@ let ff = process.argv[2]
 if (!ff) {
   const dl = join(root, 'target', 'ffmpeg')
   ff = join(dl, NAME)
-  if (!existsSync(ff)) { mkdirSync(dl, { recursive: true }); run('curl', ['-fL', '--retry', '4', '-o', join(dl, 'ffmpeg.zip'), URL_]); run(process.platform === 'win32' ? 'tar' : 'unzip', process.platform === 'win32' ? ['-xf', join(dl, 'ffmpeg.zip'), '-C', dl] : ['-q', join(dl, 'ffmpeg.zip'), '-d', dl]) }
+  if (!existsSync(ff)) { mkdirSync(dl, { recursive: true }); run('curl', ['-fL', '--retry', '4', '-o', join(dl, 'ffmpeg.zip'), URL_]); run(process.platform === 'win32' ? 'C:\\Windows\\System32\\tar.exe' : 'unzip', process.platform === 'win32' ? ['-xf', join(dl, 'ffmpeg.zip'), '-C', dl] : ['-q', join(dl, 'ffmpeg.zip'), '-d', dl]) }
 }
 for (const d of ['ffmpeg', 'licenses']) { rmSync(join(v, d), { recursive: true, force: true }); mkdirSync(join(v, d), { recursive: true }) }
 for (const f of readdirSync(join(ff, 'bin'))) if (f !== 'ffplay.exe') copyFileSync(join(ff, 'bin', f), join(v, 'ffmpeg', f))
