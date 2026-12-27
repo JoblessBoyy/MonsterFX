@@ -674,7 +674,7 @@ fn sample_project(kind: Kind, id: &str, params: &Params) -> Result<Project> {
 }
 
 fn core_src(name: &str) -> String {
-    let all = include_str!("../../../assets/shaders/core.wgsl");
+    let all = include_str!("../../../assets/shaders/core.wgsl").replace('\r', "");
     let body = all.split("//== ").find(|s| s.starts_with(&format!("{name}\n"))).expect("core shader").split_once('\n').unwrap().1;
     format!("{}\n{body}", fx::PRELUDE)
 }
