@@ -150,7 +150,7 @@ fn start() -> anyhow::Result<()> {
         .invoke_handler(tauri::generate_handler![rpc, pick, reveal, link, fullscreen, title, quit])
         .on_window_event(window_event)
         .setup(move |t| {
-            let data = std::env::var_os("MONSTERFX_DATA").map(PathBuf::from).map_or_else(|| t.path().local_data_dir().map(|d| d.join("MonsterFX")), Ok)?;
+            let data = std::env::var_os("MONSTERFX_DATA").map(PathBuf::from).map_or_else(|| t.path().app_local_data_dir(), Ok)?;
             std::fs::create_dir_all(&data)?;
             let app = App::new(data.clone(), Box::new(secrets::System))?;
             *app.open_path.lock() = project_arg(&args);

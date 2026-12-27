@@ -26,8 +26,8 @@
 
 | What | Where |
 |---|---|
-| Settings, presets, recovery copies, cache | `%LOCALAPPDATA%\MonsterFX` |
-| Program | `%LOCALAPPDATA%\Programs\MonsterFX` or the folder chosen in setup |
+| Settings, presets, recovery copies, cache | `%LOCALAPPDATA%\app.monsterfx.editor` (kept when you uninstall, unless you tick the box to delete it) |
+| Program | `%LOCALAPPDATA%\MonsterFX` or the folder chosen in setup |
 | API keys | Windows Credential Manager |
 
 `MonsterFX.exe --self-test C:\some\folder` checks rendering, playback, saving and exporting, and writes `result.json` there.
