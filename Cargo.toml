@@ -1,0 +1,30 @@
+[workspace]
+resolver = "2"
+members = ["crates/mfx-core", "crates/mfx-app", "crates/mfx-dev", "src-tauri"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+anyhow = "1"
+parking_lot = "0.12"
+uuid = { version = "1", features = ["v4"] }
+log = "0.4"
+base64 = "0.22"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# The engine moves megabytes per frame, so unoptimised test builds are unusably slow.
+[profile.dev]
+opt-level = 1
+debug = 0
+[profile.dev.package."*"]
+opt-level = 3

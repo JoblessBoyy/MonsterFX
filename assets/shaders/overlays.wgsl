@@ -1,0 +1,206 @@
+//@ smoke_drift|Drifting Smoke|Smoke|medium|blend=screen|grey,slow
+//# scale|Scale|0.5|8|2.2
+//# density|Density|0|2|1
+//# color|Color|color|#c9cbd6
+let n = warp(uv * asp() * scale + vec2f(0.0, u.time * 0.12), u.time * 0.9); return pre(color, sat1(smoothstep(0.38, 0.95, n) * density));
+//@ smoke_rise|Rising Smoke|Smoke|medium|blend=screen|plume,column
+//# density|Density|0|2|1.1
+//# width|Width|0.05|1|0.28
+//# color|Color|color|#dfe1ea
+let y = 1.0 - uv.y; let x = (uv.x - 0.5) * asp().x + (fbm(vec2f(y * 2.0 - u.time * 0.5, 3.0)) - 0.48) * y * 0.8; let n = warp(vec2f(x * 3.0, uv.y * 2.0 + u.time * 0.45), u.time); let m = exp(-pow(x / (width * (0.25 + y)), 2.0)); return pre(color, sat1(m * smoothstep(0.25, 0.85, n) * density * (1.0 - y * 0.75)));
+//@ fog_low|Ground Fog|Fog|medium|blend=screen|mist,horror
+//# height|Height|0.1|1|0.5
+//# density|Density|0|2|0.9
+//# color|Color|color|#aab4cf
+let n = fbm(uv * asp() * vec2f(1.6, 4.0) + vec2f(u.time * 0.09, 0.0)) * 0.6 + fbm(uv * asp() * vec2f(3.0, 6.0) - vec2f(u.time * 0.13, 0.0)) * 0.5; return pre(color, sat1(smoothstep(1.0 - height, 1.0, uv.y + (n - 0.5) * 0.35) * n * 1.5 * density));
+//@ fog_full|Rolling Fog|Fog|medium|blend=screen|thick,cloud
+//# density|Density|0|2|0.8
+//# color|Color|color|#b8bfd2
+return pre(color, sat1(warp(uv * asp() * 1.3 + vec2f(u.time * 0.07, 0.0), u.time * 0.4) * density));
+//@ dust_motes|Floating Dust|Dust|medium|blend=screen|specks,sunlight
+//# amount|Amount|0|2|1
+//# size|Size|0.3|4|1.2
+//# color|Color|color|#ffe9c4
+var g = 0.0; for (var l = 0; l < 4; l++) { let z = 5.0 + f32(l) * 5.0; let q = uv * asp() * z + vec2f(u.time * 0.18 * f32(l + 1) * 0.6, -u.time * 0.12 + f32(l) * 9.1) + vec2f(sin(u.time * 0.4 + f32(l)), 0.0) * 0.4; let i = floor(q); let r = h22(i + f32(l) * 31.0); let d = length(fract(q) - 0.2 - r * 0.6); let tw = 0.5 + 0.5 * sin(u.time * (1.0 + r.x * 2.0) + r.y * 30.0); g += smoothstep(0.055 * size, 0.0, d) * step(0.45, r.x) * tw; } return pre(color, sat1(g * amount));
+//@ dust_storm|Dust Storm|Dust|medium|blend=screen|sand,wind
+//# speed|Wind|0.1|5|1.6
+//# color|Color|color|#d9a766
+let q = uv * asp(); let n = fbm(q * vec2f(1.5, 4.0) - vec2f(u.time * speed, 0.0)); let p1 = pow(noise(q * vec2f(12.0, 90.0) - vec2f(u.time * speed * 14.0, 0.0)), 12.0); return pre(color, sat1(n * 0.75 + p1 * 0.8));
+//@ particles_rise|Rising Particles|Particles|medium|blend=add|magic,float
+//# amount|Amount|0|2|1
+//# speed|Speed|0|5|1
+//# color|Color A|color|#a855f7
+//# color2|Color B|color|#22d3ee
+var c = vec3f(0.0); for (var l = 0; l < 4; l++) { let z = 6.0 + f32(l) * 4.0; let q = uv * asp() * z + vec2f(sin(u.time * 0.6 + f32(l) + uv.y * 3.0) * 0.3, u.time * speed * (0.7 + 0.3 * f32(l))); let r = h22(floor(q) + f32(l) * 17.0); let d = length(fract(q) - 0.25 - 0.5 * r); c += mix(color, color2, r.y) * (0.012 / (d * d + 0.004) * smoothstep(0.35, 0.0, d)) * step(0.55, r.x) * 0.4; } c *= amount; return vec4f(c, sat1(max(c.r, max(c.g, c.b))));
+//@ snow|Snowfall|Particles|medium|blend=screen|winter,flakes
+//# amount|Amount|0|2|1
+//# wind|Wind|-3|3|0.4
+var g = 0.0; for (var l = 0; l < 6; l++) { let z = 4.0 + f32(l) * 3.5; let q = uv * asp() * z - vec2f(u.time * wind + sin(u.time * 0.7 + f32(l) * 2.0) * 0.4, u.time * (1.2 + 0.12 * f32(l))); let r = h22(floor(q) + f32(l) * 13.0); g += smoothstep(0.09, 0.02, length(fract(q) - 0.2 - r * 0.6)) * step(0.5, r.x) * (1.0 - 0.1 * f32(l)); } return pre(vec3f(1.0), sat1(g * amount));
+//@ rain|Rain|Particles|medium|blend=screen|storm,weather
+//# amount|Amount|0|2|1
+//# angle|Slant|-1|1|0.12
+var g = 0.0; for (var l = 0; l < 4; l++) { let z = 14.0 + f32(l) * 12.0; var q = uv * asp(); q.x += q.y * angle; q = q * vec2f(z, z * 0.09) - vec2f(0.0, u.time * (5.5 - 0.6 * f32(l))); q.y += h11(floor(q.x) + f32(l) * 7.0) * 10.0; let r = h21(floor(q) + f32(l) * 11.0); let f = fract(q); g += smoothstep(0.1, 0.0, abs(f.x - 0.5)) * smoothstep(0.0, 0.5, f.y) * smoothstep(1.0, 0.8, f.y) * step(0.6, r) * (0.5 - 0.08 * f32(l)); } return pre(vec3f(0.78, 0.85, 1.0), sat1(g * amount));
+//@ confetti|Confetti|Particles|medium|blend=normal|party,celebrate
+//# amount|Amount|0|1|0.6
+var c = vec4f(0.0); for (var l = 0; l < 4; l++) { let z = 6.0 + f32(l) * 3.0; var q = uv * asp() * z - vec2f(sin(u.time + f32(l)) * 0.3, u.time * (1.6 - 0.15 * f32(l))); let i = floor(q); let r = h22(i + f32(l) * 19.0); let f = rot(u.time * (r.x * 6.0 - 3.0) + r.y * 6.0) * (fract(q) - 0.5); let m = step(1.0 - amount * 0.6, r.x) * step(boxd(f, vec2f(0.16, 0.08 * abs(sin(u.time * 4.0 * r.y + r.x * 9.0)) + 0.01)), 0.0); c = mix(c, vec4f(hsv(vec3f(h21(i + 3.0), 0.75, 1.0)), 1.0), m); } return c;
+//@ sparks|Sparks|Sparks|medium|blend=add|welding,hot
+//# amount|Amount|0|2|1
+//# color|Color|color|#ffb347
+var g = 0.0; for (var i = 0; i < 48; i++) { let f = f32(i); let life = 0.8 + h11(f * 1.7) * 0.9; let t0 = u.time / life + h11(f * 9.1); let cyc = floor(t0); let t = fract(t0) * life; let r = h22(vec2f(f, cyc)); let v = vec2f((r.x - 0.5) * 1.9, -0.7 - r.y * 1.1); let q = vec2f(0.5 * asp().x, 0.85) + v * t + vec2f(0.0, 0.95) * t * t; let vel = v + vec2f(0.0, 1.9) * t; let d = seg(uv * asp(), q, q - vel * 0.02); g += smoothstep(0.0035, 0.0, d) * (1.0 - t / life) * 1.6 + 0.00006 / (d * d + 0.0002) * (1.0 - t / life) * 0.25; } let c = mix(color, vec3f(1.0), sat1(g - 0.7)) * g * amount; return vec4f(c, sat1(g * amount));
+//@ embers|Embers|Sparks|medium|blend=add|fire,float
+//# amount|Amount|0|2|1
+//# color|Color|color|#ff6a1f
+var g = 0.0; for (var l = 0; l < 5; l++) { let z = 4.0 + f32(l) * 3.0; let q = uv * asp() * z + vec2f(noise(vec2f(u.time * 0.6, f32(l) + uv.y * 2.0)) * 1.4, u.time * (0.9 + 0.15 * f32(l))); let r = h22(floor(q) + f32(l) * 23.0); let d = length(fract(q) - 0.2 - r * 0.6); g += smoothstep(0.07, 0.0, d) * step(0.6, r.x) * (0.5 + 0.5 * sin(u.time * 9.0 * r.y + r.x * 40.0)); } let c = mix(color, vec3f(1.0, 0.9, 0.6), sat1(g - 0.6)) * g * amount; return vec4f(c, sat1(g * amount));
+//@ fire_wall|Wall of Fire|Fire|medium|blend=add|flames,burn
+//# height|Height|0.1|1.5|0.7
+//# speed|Speed|0|5|1.4
+let q = uv * asp() * vec2f(2.6, 1.7) + vec2f(0.0, u.time * speed); let n = fbm(q + vec2f(fbm(q * 1.3 + u.time * 0.4), 0.0) * 0.9); let y = (1.0 - uv.y) / height; let f = sat1(n * 1.9 - y * 1.25); let c = vec3f(min(f * 2.6, 1.0), f * f * 1.7, pow(f, 4.0) * 1.6); return vec4f(c, sat1(f * 2.0));
+//@ fire_edge|Burning Frame|Fire|medium|blend=add|border,flames
+//# size|Size|0.02|0.6|0.24
+let e = min(min(uv.x * asp().x, (1.0 - uv.x) * asp().x), min(uv.y, 1.0 - uv.y)); let n = fbm(uv * asp() * 4.0 + vec2f(0.0, u.time * 1.6)); let f = sat1(n * 1.7 - e / size); return vec4f(vec3f(min(f * 2.4, 1.0), f * f * 1.5, pow(f, 4.0)), sat1(f * 2.0));
+//@ film_burn_loop|Film Burn|Film Burns|medium|blend=screen|orange,flare
+//# amount|Amount|0|2|1
+let t = u.time * 0.8; let n = warp(uv * asp() * vec2f(0.9, 0.5), t * 2.0); let sweep = 0.5 + 0.5 * sin(t * 1.7 + uv.x * 2.0); let f = sat1((n * 1.5 - 0.45) * (0.3 + sweep) * amount * 1.6); return vec4f(mix(vec3f(0.9, 0.12, 0.02), vec3f(1.0, 0.86, 0.5), f) * f, f);
+//@ film_burn_edge|Edge Burn|Film Burns|medium|blend=screen|side,red
+//# amount|Amount|0|2|1
+let n = fbm(vec2f(uv.y * 2.0, u.time * 0.7)); let f = sat1(smoothstep(0.55 * n + 0.15, 0.0, uv.x) * amount * (0.7 + 0.3 * sin(u.time * 3.0))); return vec4f(mix(vec3f(0.85, 0.05, 0.02), vec3f(1.0, 0.8, 0.35), f * f) * f, f);
+//@ leak_warm|Warm Leak|Light Leaks|light|blend=screen|orange,soft
+//# amount|Amount|0|2|1
+//# color|Color A|color|#ff8a3d
+//# color2|Color B|color|#ff3d7f
+let q = uv * asp(); let t = u.time * 0.5; let a = exp(-length(q - vec2f(0.1 + 0.3 * sin(t), 0.3 + 0.2 * cos(t * 1.3))) * 2.2); let b = exp(-length(q - vec2f(asp().x - 0.1 + 0.2 * cos(t * 0.8), 0.8 + 0.2 * sin(t))) * 2.0); let c = (color * a + color2 * b) * amount * 1.3; return vec4f(c, sat1(max(c.r, max(c.g, c.b))));
+//@ leak_prism|Prism Leak|Light Leaks|light|blend=screen|rainbow,spectrum
+//# amount|Amount|0|2|0.8
+let x = dot((uv - 0.5) * asp(), dirv(28.0)) + 0.3 * sin(u.time * 0.6); let m = exp(-pow(x * 3.2, 2.0)) * (0.6 + 0.4 * noise(vec2f(uv.y * 5.0, u.time))); let c = hsv(vec3f(fract(0.55 + x * 1.1), 0.65, 1.0)) * m * amount; return vec4f(c, sat1(m * amount));
+//@ flare_sweep|Sweeping Flare|Lens Flares|medium|blend=add|sun,lens
+//# color|Color|color|#ffdca8
+//# speed|Speed|0|3|0.4
+let l = vec2f(sin(u.time * speed) * 0.7, -0.22 + 0.08 * cos(u.time * speed * 1.3)); let q = (uv - 0.5) * asp(); let d = q - l; let r = length(d); var c = color * 0.045 / (r + 0.03) * smoothstep(1.2, 0.0, r); for (var i = 1; i < 6; i++) { let f = f32(i); let g = length(q + l * f * 0.4) ; let w = 0.03 + 0.04 * h11(f * 5.0); c += hsv(vec3f(fract(f * 0.23), 0.5, 1.0)) * smoothstep(w, w * 0.8, g) * 0.07; } c += color * exp(-abs(d.y) * 160.0) * exp(-abs(d.x) * 2.4) * 0.5; return vec4f(c, sat1(max(c.r, max(c.g, c.b))));
+//@ flare_anamorphic|Anamorphic Streaks|Lens Flares|light|blend=add|blue,scifi
+//# color|Color|color|#4aa8ff
+//# count|Streaks|1|8|4
+var g = 0.0; for (var i = 0; i < 8; i++) { if (f32(i) < count) { let f = f32(i); let y = h11(f * 3.3 + 1.0); let x = 0.5 + 0.45 * sin(u.time * (0.2 + 0.15 * h11(f)) + f * 2.0); g += exp(-abs(uv.y - y) * 260.0) * exp(-abs(uv.x - x) * 3.2) * (0.5 + 0.5 * noise(vec2f(u.time * 2.0, f * 9.0))); } } return vec4f(color * g * 1.4 + pow(g, 3.0) * 0.4, sat1(g));
+//@ glow_rings|Glowing Rings|Glowing Shapes|light|blend=add|circle,neon
+//# color|Color|color|#a855f7
+//# count|Rings|1|8|3
+let r = length((uv - 0.5) * asp()); var g = 0.0; for (var i = 0; i < 8; i++) { if (f32(i) < count) { let q = fract(u.time * 0.25 + f32(i) / count); g += 0.004 / (abs(r - q * 0.75) + 0.002) * (1.0 - q); } } return vec4f(color * g, sat1(g));
+//@ glow_triangle|Neon Triangle|Glowing Shapes|light|blend=add|retro,cyber
+//# color|Color A|color|#f0abfc
+//# color2|Color B|color|#22d3ee
+//# size|Size|0.05|0.6|0.28
+let q = rot(sin(u.time * 0.5) * 0.15) * ((uv - 0.5) * asp()); let a = vec2f(0.0, -size); let b = vec2f(size * 0.87, size * 0.5); let c = vec2f(-size * 0.87, size * 0.5); let d = min(seg(q, a, b), min(seg(q, b, c), seg(q, c, a))); let g = 0.006 / (d + 0.003) * (0.85 + 0.15 * sin(u.time * 9.0)); return vec4f(mix(color, color2, uv.y) * g, sat1(g));
+//@ geo_grid|Perspective Grid|Geometric Shapes|light|blend=add|synthwave,floor
+//# color|Color|color|#d946ef
+//# speed|Speed|0|5|1
+let y = uv.y - 0.52; if (y <= 0.0) { return vec4f(0.0); } let z = 0.12 / y; let q = vec2f((uv.x - 0.5) * asp().x * z * 8.0, z * 6.0 + u.time * speed); let f = abs(fract(q) - 0.5); let w = vec2f(0.02 + 0.006 * z); let g = max(smoothstep(0.5 - w.x * 1.6, 0.5, f.x), smoothstep(0.5 - w.y * 2.0, 0.5, f.y)) * smoothstep(0.0, 0.16, y); return pre(color, g);
+//@ geo_shapes|Floating Shapes|Geometric Shapes|medium|blend=screen|outline,minimal
+//# color|Color|color|#c4b5fd
+//# size|Size|0.3|3|1
+var g = 0.0; for (var i = 0; i < 14; i++) { let f = f32(i); let r = h22(vec2f(f, 5.0)); let p1 = vec2f(r.x * asp().x + sin(u.time * 0.3 + f) * 0.08, fract(r.y - u.time * (0.03 + 0.04 * h11(f)))); let q = rot(u.time * (h11(f * 3.0) - 0.5) * 1.6 + f) * (uv * asp() - p1); let w = (0.02 + 0.045 * h11(f * 7.0)) * size; var d = abs(length(q) - w); if (i % 3 == 1) { d = abs(boxd(q, vec2f(w))); } else if (i % 3 == 2) { d = min(seg(q, vec2f(-w, 0.0), vec2f(w, 0.0)), seg(q, vec2f(0.0, -w), vec2f(0.0, w))); } g = max(g, aa(d - 0.0022) * (0.35 + 0.65 * h11(f * 11.0))); } return pre(color, g);
+//@ mg_burst|Line Burst|Motion Graphics|light|blend=normal|pop,accent
+//# color|Color|color|#ffffff
+//# rays|Rays|4|32|12
+//# interval|Repeat every|0.3|4|1.2
+let q = (uv - 0.5) * asp(); let t = fract(u.time / interval) * interval / 0.7; let r = length(q); let a = fract(atan2(q.y, q.x) / TAU * rays + 0.5) - 0.5; let o1 = 0.36 * (1.0 - pow(1.0 - sat1(t), 3.0)) + 0.06; let i1 = 0.36 * pow(sat1(t), 2.0) + 0.06; let d = abs(a) * r * TAU / rays; return pre(color, aa(d - 0.006) * step(i1, r) * step(r, o1) * step(t, 1.0));
+//@ mg_hud|HUD Circle|Motion Graphics|light|blend=screen|tech,scifi,interface
+//# color|Color|color|#67e8f9
+let q = (uv - 0.5) * asp(); let r = length(q); let a = atan2(q.y, q.x) / TAU + 0.5; var g = aa(abs(r - 0.32) - 0.0015); g += aa(abs(r - 0.29) - 0.006) * step(0.35, fract(a * 3.0 + u.time * 0.12)); g += aa(abs(r - 0.35) - 0.008) * step(0.7, fract(a * 60.0)) * 0.7; g += aa(abs(r - 0.24) - 0.0025) * step(0.6, fract(a * 2.0 - u.time * 0.3)); g += aa(min(abs(q.x), abs(q.y)) - 0.0012) * step(0.02, r) * step(r, 0.08); return pre(color, sat1(g) * (0.8 + 0.2 * step(0.1, noise(vec2f(u.time * 12.0, 1.0)))));
+//@ mg_equalizer|Equalizer Bars|Motion Graphics|light|blend=screen|music,bars
+//# color|Color A|color|#7c3aed
+//# color2|Color B|color|#22d3ee
+//# bars|Bars|8|96|40
+//# height|Height|0.05|1|0.35
+let i = floor(uv.x * bars); let f = abs(fract(uv.x * bars) - 0.5); let h = height * (0.15 + 0.85 * pow(noise(vec2f(i * 0.45, u.time * 5.0)) * noise(vec2f(i * 1.7 + 4.0, u.time * 8.0)) * 1.8, 1.2)); return pre(mix(color, color2, sat1((1.0 - uv.y) / height)), step(1.0 - uv.y, h) * step(f, 0.36));
+//@ bg_aurora|Aurora|Animated Backgrounds|medium|blend=normal|gradient,sky
+//# color|Color A|color|#22d3ee
+//# color2|Color B|color|#8b5cf6
+//# base|Base|color|#07060f
+let q = uv * asp(); var c = base; for (var i = 0; i < 4; i++) { let f = f32(i); let y = 0.35 + 0.12 * f + 0.22 * (fbm(vec2f(q.x * 1.1 + f * 3.0 + u.time * 0.08, u.time * 0.1)) - 0.5); let d = uv.y - y; c += mix(color, color2, f / 3.0) * exp(-abs(d) * select(5.0, 22.0, d > 0.0)) * (0.35 + 0.5 * noise(vec2f(q.x * 14.0 + f * 9.0, u.time * 0.6))) * 0.8; } return vec4f(sat3(c), 1.0);
+//@ bg_gradient|Liquid Gradient|Animated Backgrounds|light|blend=normal|mesh,soft
+//# color|Color A|color|#1e1b4b
+//# color2|Color B|color|#7c3aed
+//# color3|Color C|color|#ec4899
+//# speed|Speed|0|3|0.5
+var q = uv * asp() * 1.4; let t = u.time * speed; for (var i = 1; i < 5; i++) { let f = f32(i); q += vec2f(sin(q.y * f + t + f), cos(q.x * f - t * 0.8)) * 0.5 / f; } let a = 0.5 + 0.5 * sin(q.x * 1.7); let b = 0.5 + 0.5 * cos(q.y * 1.9 + 1.0); return vec4f(mix(mix(color, color2, a), color3, b * b * 0.75), 1.0);
+//@ bg_starfield|Starfield|Animated Backgrounds|medium|blend=normal|space,warp
+//# speed|Speed|0|5|0.8
+//# color|Tint|color|#c7d2fe
+var g = 0.0; for (var l = 0; l < 6; l++) { let z = fract(f32(l) / 6.0 + u.time * speed * 0.12); let q = (uv - 0.5) * asp() * mix(18.0, 0.6, z) + f32(l) * 41.0; let r = h22(floor(q)); let d = length(fract(q) - 0.2 - r * 0.6); g += smoothstep(0.045, 0.0, d) * step(0.8, r.x) * smoothstep(0.0, 0.3, z) * smoothstep(1.0, 0.8, z); } return vec4f(vec3f(0.01, 0.01, 0.03) + color * g, 1.0);
+//@ border_film|Film Strip Border|Film Borders|light|blend=normal|35mm,sprocket
+//# color|Color|color|#0a0a0c
+//# scroll|Scroll|0|4|0
+let e = min(uv.y, 1.0 - uv.y); let bar = step(e, 0.11); let q = vec2f(fract((uv.x * asp().x + u.time * scroll * 0.2) * 9.0) - 0.5, (e - 0.055) * 9.0); let hole = aa(boxd(q, vec2f(0.24, 0.2)) / 9.0); return pre(color, bar * (1.0 - hole));
+//@ border_rough|Rough Edge|Film Borders|light|blend=normal|grunge,polaroid
+//# size|Size|0.01|0.3|0.05
+//# color|Color|color|#000000
+let e = min(min(uv.x * asp().x, (1.0 - uv.x) * asp().x), min(uv.y, 1.0 - uv.y)); let n = fbm(uv * asp() * 14.0 + floor(u.time * 8.0) * 3.0); return pre(color, smoothstep(size * 0.5 + 0.01, size * 0.5 - 0.01, e - (n - 0.5) * size));
+//@ letterbox|Cinema Bars|Film Borders|light|blend=normal|widescreen,2.39
+//# ratio|Aspect ratio|1.4|3|2.39
+//# color|Color|color|#000000
+let h = 0.5 * (1.0 - asp().x / ratio); return pre(color, step(min(uv.y, 1.0 - uv.y), h));
+//@ frame_camcorder|Camcorder Frame|Camera Frames|light|blend=normal|rec,viewfinder
+//# color|Color|color|#ffffff
+let q = (uv - 0.5) * asp(); let b = vec2f(asp().x * 0.5 - 0.07, 0.43); let d = abs(boxd(q, b)); let cor = step(b.x - 0.1, abs(q.x)) * step(b.y - 0.1, abs(q.y)); var g = aa(d - 0.0025) * cor; g = max(g, aa(min(abs(q.x), abs(q.y)) - 0.0015) * step(max(abs(q.x), abs(q.y)), 0.03)); let rec = aa(length(q - vec2f(-b.x + 0.05, -b.y + 0.05)) - 0.013) * step(fract(u.time), 0.6); let bat = q - vec2f(b.x - 0.07, -b.y + 0.05); g = max(g, aa(abs(boxd(bat, vec2f(0.035, 0.016))) - 0.0018)); g = max(g, aa(boxd(bat + vec2f(0.008, 0.0), vec2f(0.021, 0.009)))); return pre(mix(color, vec3f(1.0, 0.1, 0.12), rec), max(g, rec));
+//@ frame_focus|Focus Brackets|Camera Frames|light|blend=normal|autofocus,dslr
+//# color|Color|color|#fde047
+let q = (uv - 0.5) * asp(); let p1 = 0.13 + 0.012 * exp(-fract(u.time * 0.5) * 6.0) * cos(u.time * 40.0); let d = abs(boxd(q, vec2f(p1 * 1.3, p1))); return pre(color, aa(d - 0.002) * step(p1 * 0.9, abs(q.x)) * step(p1 * 0.6, abs(q.y)));
+//@ vhs_texture|VHS Tape|VHS Textures|light|blend=screen|noise,tracking
+//# amount|Amount|0|2|1
+let b = smoothstep(0.05, 0.0, abs(uv.y - fract(u.time * 0.17))) + smoothstep(0.02, 0.0, abs(uv.y - fract(0.7 - u.time * 0.09))); let n = h21(floor(uv * vec2f(300.0, 480.0)) + u.frame * 3.0); let st = step(0.8, noise(vec2f(uv.x * 20.0 + u.frame * 9.0, floor(uv.y * 300.0)))); return pre(vec3f(0.95), sat1((n * 0.13 + st * b * 0.8) * amount));
+//@ vhs_osd|Tape Damage|VHS Textures|light|blend=screen|lines,head
+//# amount|Amount|0|2|1
+let y = floor(uv.y * 270.0); let on = step(0.965, h21(vec2f(y, floor(u.time * 12.0)))); let n = noise(vec2f(uv.x * 9.0 + h11(y) * 90.0 + u.frame, y)); return pre(vec3f(1.0), sat1(on * smoothstep(0.35, 0.8, n) * amount));
+//@ crt_lines|CRT Scanlines|CRT Textures|light|blend=multiply|monitor,lines
+//# lines|Lines|100|1080|400
+//# amount|Amount|0|1|0.5
+let m = 1.0 - amount * (0.5 + 0.5 * cos(uv.y * lines * TAU)); return vec4f(vec3f(m), 1.0);
+//@ crt_glass|CRT Glass|CRT Textures|light|blend=screen|reflection,tube
+//# amount|Amount|0|2|1
+let q = (uv - 0.5) * asp(); let a = exp(-pow(length((q - vec2f(-0.35, -0.5)) * vec2f(0.8, 1.6)) * 2.2, 2.0)) * 0.35; let roll = smoothstep(0.25, 0.0, abs(uv.y - fract(u.time * 0.12) * 1.5 + 0.25)) * 0.07; return pre(vec3f(0.75, 0.88, 1.0), sat1((a + roll) * amount));
+//@ tex_paper|Paper Grain|Abstract Textures|light|blend=multiply|craft,fiber
+//# amount|Amount|0|1|0.5
+let q = uv * asp(); let n = fbm(q * 40.0) * 0.5 + fbm(q * vec2f(8.0, 120.0)) * 0.25 + fbm(q * vec2f(120.0, 8.0)) * 0.25; return vec4f(vec3f(1.0 - amount * (0.75 - n)), 1.0);
+//@ tex_marble|Ink Marble|Abstract Textures|medium|blend=overlay|liquid,art
+//# color|Color A|color|#0f0a1f
+//# color2|Color B|color|#c4b5fd
+let n = warp(uv * asp() * 2.0, u.time * 0.4); return vec4f(mix(color, color2, smoothstep(0.35, 0.65, 0.5 + 0.5 * sin(n * 22.0)) * n * 1.5), 1.0);
+//@ glitch_blocks|Glitch Blocks|Glitch Elements|light|blend=screen|digital,bars
+//# amount|Amount|0|1|0.5
+//# color|Color A|color|#22d3ee
+//# color2|Color B|color|#f43f5e
+let f = floor(u.time * 14.0); let c = floor(uv * vec2f(12.0, 36.0) + vec2f(h11(f) * 5.0, 0.0)); let r = h22(c + f * 3.7); let m = step(1.0 - amount * 0.18, r.x) * step(0.4, h11(f * 1.3)); return pre(mix(color, color2, step(0.5, r.y)), m * 0.85);
+//@ glitch_static|Static Bursts|Glitch Elements|light|blend=screen|noise,cut
+//# amount|Amount|0|1|0.6
+let f = floor(u.time * 10.0); let on = step(1.0 - amount * 0.6, h11(f * 5.1)); let b = step(0.4, noise(vec2f(uv.y * 7.0, f * 3.0))); return pre(vec3f(h21(floor(uv * vec2f(400.0, 300.0)) + u.frame)), on * b * 0.8);
+//@ atmo_moon|Moonlit Haze|Cinematic Atmospheres|medium|blend=screen|night,blue
+//# color|Color|color|#6d8dff
+let d = length((uv - vec2f(0.75, 0.15)) * asp()); let n = fbm(uv * asp() * 2.0 + u.time * 0.04); let g = exp(-d * 2.0) * 0.8 + n * 0.22; return pre(color, sat1(g));
+//@ atmo_underwater|Underwater Caustics|Cinematic Atmospheres|medium|blend=screen|sea,light
+//# color|Color|color|#5eead4
+var q = uv * asp() * 5.0; var g = 1.0; let t = u.time * 0.7; var i0 = q; for (var n = 0; n < 4; n++) { let a = t * (1.0 - 3.5 / f32(n + 1)); i0 = q + vec2f(cos(a - i0.x) + sin(a + i0.y), sin(a - i0.y) + cos(a + i0.x)); g += 1.0 / length(vec2f(q.x / (sin(i0.x + a) / 0.12 + 1e-3), q.y / (cos(i0.y + a) / 0.12 + 1e-3)) + 1e-4) * 0.02; } let c = pow(abs(1.17 - pow(g / 4.0, 1.4)), 8.0); return pre(color, sat1(c * (1.0 - uv.y * 0.5)));
+//@ energy_plasma|Plasma|Energy Effects|medium|blend=add|power,electric
+//# color|Color A|color|#7c3aed
+//# color2|Color B|color|#38bdf8
+let n = warp(uv * asp() * 1.8, u.time * 1.8); let f = pow(1.0 - abs(n * 2.0 - 1.0), 9.0); return vec4f(mix(color, color2, n) * f * 1.6 + pow(f, 4.0), sat1(f * 1.5));
+//@ energy_lightning|Lightning|Energy Effects|medium|blend=add|bolt,storm
+//# color|Color|color|#a5b4fc
+//# rate|Rate|0.5|12|4
+let f = floor(u.time * rate); let on = step(0.45, h11(f * 3.1)) * exp(-fract(u.time * rate) * 3.0); var g = 0.0; for (var i = 0; i < 3; i++) { let s0 = f * 7.0 + f32(i) * 13.0; let x = 0.2 + 0.6 * h11(s0) + (fbm(vec2f(uv.y * 3.5 + s0, s0)) - 0.48) * 0.55; g += 0.0022 / (abs(uv.x - x) * asp().x + 0.0012) * step(uv.y, 0.5 + h11(s0 + 2.0)) * (1.0 - 0.3 * f32(i)); } g *= on; return vec4f(color * g + pow(g * 0.6, 3.0), sat1(g));
+//@ flash_white|Strobe Flash|Screen Flash|light|blend=add|beat,white
+//# color|Color|color|#ffffff
+//# interval|Every|0.05|4|0.5
+//# decay|Decay|0.02|1|0.12
+let e = exp(-fract(u.time / interval) * interval / decay); return pre(color, e);
+//@ flash_radial|Radial Flash|Screen Flash|light|blend=add|burst,impact
+//# color|Color|color|#fff3d6
+//# interval|Every|0.1|4|1
+let t = fract(u.time / interval) * interval; let r = length((uv - 0.5) * asp()); let a = atan2(uv.y - 0.5, uv.x - 0.5); let g = exp(-t * 7.0) * (exp(-r * 2.2) + 0.4 * noise(vec2f(a * 9.0, floor(u.time / interval))) * exp(-r)); return pre(color, sat1(g * 1.4));
+//@ wipe_shapes|Shape Wipe|Transitions and Wipes|light|blend=normal|cover,color
+//# color|Color A|color|#7c3aed
+//# color2|Color B|color|#1e1b4b
+//# duration|Duration|0.3|3|0.9
+let d = dot((uv - 0.5) * asp(), dirv(24.0)) / 1.9 + 0.5; let t = u.time / duration * 1.7; let m1 = step(d, t) * step(t - 0.72, d); let m2 = step(d, t - 0.14) * step(t - 0.58, d); return mix(pre(color, m1), vec4f(color2, 1.0), m2);
+//@ wipe_ink|Ink Wipe|Transitions and Wipes|medium|blend=normal|organic,matte
+//# color|Color|color|#08060f
+//# duration|Duration|0.3|4|1.4
+let t = u.time / duration; let n = warp(uv * asp() * 1.8, 1.0); let a = smoothstep(0.02, -0.02, n - t * 2.2) * smoothstep(-0.02, 0.02, n - (t * 2.2 - 1.2)); return pre(color, a);

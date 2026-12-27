@@ -1,0 +1,20 @@
+[package]
+name = "monsterfx"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "MonsterFX - free professional video editor"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+mfx-app = { path = "../crates/mfx-app" }
+serde_json.workspace = true
+anyhow.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
