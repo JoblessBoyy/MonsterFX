@@ -12,9 +12,10 @@ let exited = null
 app.on('exit', (c) => (exited = c))
 let bad = 0
 const lines = [], ok = (n, v, x = '') => { if (!v) bad++; const l = `${v ? 'ok   ' : 'FAIL '} ${n} ${x ? JSON.stringify(x) : ''}`; lines.push(l); console.log(l) }
-let b
-for (let i = 0; i < 60 && !b; i++) { await new Promise((r) => setTimeout(r, 1000)); b = await chromium.connectOverCDP('http://127.0.0.1:9333').catch(() => null); if (exited !== null) break }
-ok('the program starts and shows its window', !!b, { exited })
+let b, why
+for (let i = 0; i < 60 && !b; i++) { await new Promise((r) => setTimeout(r, 1000)); b = await chromium.connectOverCDP('http://127.0.0.1:9333')
+    .catch((e) => { why = String(e).slice(0, 500); return null }); if (exited !== null) break }
+ok('the program starts and shows its window', !!b, b ? '' : { exited, why })
 if (b) {
   const p = b.contexts()[0].pages()[0]
   p.setDefaultTimeout(30000)
