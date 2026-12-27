@@ -1,6 +1,6 @@
 # Building from source
 
-You need Rust 1.90 or newer, Node.js 22 or newer, and the Tauri prerequisites for your system. Run everything in the `monsterfx` folder.
+You need Rust 1.90 or newer, Node.js 22 or newer, and the Tauri prerequisites for your system. Run everything in the top folder of the repository.
 
 ```bash
 npm ci
