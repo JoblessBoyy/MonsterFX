@@ -4,7 +4,7 @@
   import { asker } from '../lib/ask.svelte'
   import { drag } from '../lib/drag.svelte'
   import { T, match } from '../lib/i18n.svelte'
-  import { ACTIONS, keyOf } from '../lib/actions.svelte'
+  import { ACTIONS, keyOf, keyText } from '../lib/actions.svelte'
   import Icon from './Icon.svelte'
   import Modals from './Modals.svelte'
   let val = $state(''), q = $state(''), ix = $state(0)
@@ -34,11 +34,11 @@
     </form></div></div>{/if}
 {#if S.palette}<div class="back top" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && (S.palette = false)}><div class="dlg pal" role="dialog" aria-label={T('Search commands')} tabindex="-1" use:focus onkeydown={(e) => { if (e.key === 'Escape') S.palette = false; else if (e.key === 'ArrowDown') { e.preventDefault(); ix = Math.min(ix + 1, cmds.length - 1) } else if (e.key === 'ArrowUp') { e.preventDefault(); ix = Math.max(0, ix - 1) } else if (e.key === 'Enter') { e.preventDefault(); go(cmds[ix]) } }}>
   <input class="in big" placeholder={T('Search commands, effects, transitions and overlays')} aria-label={T('Search commands')} bind:value={q} oninput={() => (ix = 0)} />
-  <div class="scroll res" role="listbox" aria-label={T('Results')}>{#each cmds as c, i}<button role="option" aria-selected={i === ix} class:on={i === ix} tabindex="-1" onpointermove={() => (ix = i)} onclick={() => go(c)}><span class="grow cut">{c.label}</span><span class="dim sm">{c.group}</span>{#if c.key}<span class="kbd">{c.key}</span>{/if}</button>{:else}<p class="mut" style="padding:16px">{T('Nothing matches “{0}”.', q)}</p>{/each}</div></div></div>{/if}
+  <div class="scroll res" role="listbox" aria-label={T('Results')}>{#each cmds as c, i}<button role="option" aria-selected={i === ix} class:on={i === ix} tabindex="-1" onpointermove={() => (ix = i)} onclick={() => go(c)}><span class="grow cut">{c.label}</span><span class="dim sm">{c.group}</span>{#if c.key}<span class="kbd">{keyText(c.key)}</span>{/if}</button>{:else}<p class="mut" style="padding:16px">{T('Nothing matches “{0}”.', q)}</p>{/each}</div></div></div>{/if}
 {#if S.menu}{#key S.menu}<div class="menu scroll" role="menu" tabindex="-1" use:place={S.menu} onkeydown={arrows}>{@render items(S.menu.items)}</div>{/key}{/if}
 {#snippet items(l: (st.MenuItem | null)[])}
   {#each l as m, i}{#if m}{#if m.sub}<div class="sub"><button role="menuitem" aria-haspopup="menu" disabled={!m.sub.length}><span class="grow">{m.label}</span><Icon n="right" s={12} flip /></button>{#if m.sub.length}<div class="menu scroll" role="menu">{@render items(m.sub)}</div>{/if}</div>
-    {:else}<button role="menuitem" disabled={m.off} class:danger={m.danger} onclick={() => { S.menu = null; m.run?.() }}><span class="ck">{#if m.on}<Icon n="check" s={13} />{/if}</span><span class="grow cut">{m.label}</span>{#if m.key}<span class="dim sm ltr">{m.key}</span>{/if}</button>{/if}{:else if i && i < l.length - 1 && l[i - 1]}<hr />{/if}{/each}
+    {:else}<button role="menuitem" disabled={m.off} class:danger={m.danger} onclick={() => { S.menu = null; m.run?.() }}><span class="ck">{#if m.on}<Icon n="check" s={13} />{/if}</span><span class="grow cut">{m.label}</span>{#if m.key}<span class="dim sm ltr">{keyText(m.key)}</span>{/if}</button>{/if}{:else if i && i < l.length - 1 && l[i - 1]}<hr />{/if}{/each}
 {/snippet}
 <div class="toasts" role="status" aria-live="polite">{#each S.toasts as t (t.id)}<div class="toast {t.level}"><Icon n={t.level === 'ok' ? 'check' : t.level === 'info' ? 'info' : 'warn'} /><span class="grow">{t.text}</span>{#if t.action}<button class="btn quiet" onclick={() => { t.action!.run(); st.dismiss(t.id) }}>{t.action.label}</button>{/if}<button class="ib sm" aria-label={T('Close')} onclick={() => st.dismiss(t.id)}><Icon n="x" s={13} /></button></div>{/each}</div>
 {#if drag.p}<div class="dg" style:left="{drag.x + 12}px" style:top="{drag.y + 10}px">{drag.p.label}</div>{/if}

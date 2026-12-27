@@ -101,7 +101,9 @@ export const ACTIONS: Action[] = [
 ]
 export const action = (id: string) => ACTIONS.find((a) => a.id === id)!
 export const keyOf = (a: Action): string => S.settings.shortcuts?.[a.id] ?? a.key
-export const hint = (id: string) => { const k = keyOf(action(id)); return T(action(id).label) + (k ? ` (${k})` : '') }
+/** A shortcut as people read it: arrows instead of "ArrowLeft". */
+export const keyText = (k: string) => k.replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓')
+export const hint = (id: string) => { const k = keyText(keyOf(action(id))); return T(action(id).label) + (k ? ` (${k})` : '') }
 
 /** "Ctrl+Shift+K" for a key press, using the physical letter so Arabic layouts work too. */
 export function combo(e: KeyboardEvent): string {
