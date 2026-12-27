@@ -5,6 +5,9 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
+    "start": "node scripts/start.mjs",
+    "dev": "node scripts/start.mjs",
+    "installer": "node scripts/prepare.mjs && tauri build && node scripts/package.mjs .",
     "ui": "vite build ui",
     "check": "svelte-check --workspace ui --tsconfig tsconfig.json --threshold warning && node ui/check-i18n.mjs",
     "tauri": "tauri"

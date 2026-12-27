@@ -14,6 +14,16 @@ There is also a portable ZIP: unpack it anywhere and start `MonsterFX.exe`. It n
 
 Nothing else is required: FFmpeg, fonts, effects and presets are included. To remove MonsterFX, use **Windows Settings → Apps**. Projects, and settings unless you tick the box, stay.
 
+## Run from source
+
+With Node.js 22 and Rust installed, one command gets everything it needs and opens the app:
+
+```bash
+npm start
+```
+
+[Building from source](docs/BUILD.md) covers the tools and the installer.
+
 ## What is in it
 
 | Area | Included |

@@ -2,28 +2,46 @@
 
 You need Rust 1.90 or newer, Node.js 22 or newer, and the Tauri prerequisites for your system. Run everything in the top folder of the repository.
 
+## Run it
+
+```bash
+npm start
+```
+
+This installs the packages, downloads FFmpeg on Windows, builds what changed and opens the window. The first run compiles everything and takes a few minutes; later runs open in seconds. `npm run dev` does the same. On Windows, install the tools once with:
+
+```bash
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+```bash
+winget install Rustlang.Rustup
+```
+
+## Make the installer
+
+On Windows:
+
 ```bash
 npm ci
-npm run ui
-node scripts/prepare.mjs
 ```
-
-`prepare.mjs` downloads the FFmpeg Windows build, collects licence texts and renders the sample project (this needs `ffmpeg` on the PATH).
-
-On Windows, with the Visual Studio C++ build tools:
 
 ```bash
-npx tauri build
+npm run installer
 ```
 
-On Linux, for Windows, with `mingw-w64` and `nsis` installed:
+This puts the installer and the portable ZIP in `release/`. It first downloads the FFmpeg Windows build, collects licence texts and renders the sample project.
+
+On Linux, for Windows, with `mingw-w64` and `nsis` installed (and `ffmpeg` on the PATH):
 
 ```bash
 rustup target add x86_64-pc-windows-gnu
+npm ci
+node scripts/prepare.mjs
 npx tauri build --target x86_64-pc-windows-gnu
 ```
 
-The installer is written to `target/release/bundle/nsis` on Windows and `target/x86_64-pc-windows-gnu/release/bundle/nsis` on Linux. `node scripts/package.mjs` copies it to `release/` and makes the portable ZIP; on Windows run `node scripts/package.mjs .`. The workflow `.github/workflows/monsterfx.yml` does all of this on a Windows machine, then installs and tests the result on a second one.
+That installer is written to `target/x86_64-pc-windows-gnu/release/bundle/nsis`; `node scripts/package.mjs` copies it to `release/` and makes the portable ZIP. The workflow `.github/workflows/monsterfx.yml` builds on a Windows machine, then installs and tests the result on a second one.
 
 ## Tests
 

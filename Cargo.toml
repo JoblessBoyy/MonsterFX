@@ -28,3 +28,16 @@ opt-level = 1
 debug = 0
 [profile.dev.package."*"]
 opt-level = 3
+
+# npm start: quick to build. The engine itself is still optimised, because it does the heavy work.
+[profile.start]
+inherits = "release"
+opt-level = 2
+lto = "off"
+codegen-units = 16
+incremental = true
+strip = false
+[profile.start.package."*"]
+opt-level = 1
+[profile.start.build-override]
+opt-level = 0

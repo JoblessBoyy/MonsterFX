@@ -1,0 +1,27 @@
+name: npm start on Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/start.yml', 'scripts/start.mjs']
+permissions: { contents: read }
+jobs:
+  start:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: First run on a fresh copy
+        run: npm start -- --build-only
+      - name: Second run opens the window
+        shell: pwsh
+        run: |
+          $t = Get-Date
+          Start-Process cmd -ArgumentList '/c npm start > start.log 2>&1'
+          for ($i = 0; $i -lt 90; $i++) { Start-Sleep 1; $p = Get-Process MonsterFX -ErrorAction SilentlyContinue | Where-Object MainWindowTitle; if ($p) { break } }
+          Get-Content start.log
+          if (-not $p) { throw 'no window' }
+          "window '$($p.MainWindowTitle)' after $([int]((Get-Date) - $t).TotalSeconds) s"
+          Start-Sleep 8
+          if ($p.HasExited) { throw 'the program closed by itself' }
+          Stop-Process $p
