@@ -153,6 +153,14 @@ impl App {
             "asset_add" => { self.asset_add(&a.get::<Vec<String>>("paths")?, &a.s("category")?, &a.opt::<String>("licence").unwrap_or_default())?; json!(self.db.assets()?).into() }
             "asset_remove" => { if let Some(f) = self.db.asset_remove(&a.s("id")?)? { let used = self.project().is_ok_and(|p| p.media.iter().any(|m| m.path == f)); if !used { let _ = std::fs::remove_file(f); } } json!(self.db.assets()?).into() }
             "asset_strip" => return jpg(self.asset_strip(&a.s("id")?, a.opt("n").unwrap_or(1), a.opt("h").unwrap_or(120))?),
+            // Size of a title's text in fractions of the frame, for the handles on the preview.
+            "text_box" => {
+                let t: TextSpec = a.get("text")?;
+                let s = self.project()?.settings.clone();
+                let (w, h) = (s.width as f32 / s.width.min(s.height) as f32 * 1080.0, s.height as f32 / s.width.min(s.height) as f32 * 1080.0);
+                let b = mfx_core::text::layout(&t, w).bounds;
+                json!([b.left() / w, b.top() / h, b.right() / w, b.bottom() / h]).into()
+            }
             "word_times" => json!(mfx_core::text::even_word_times(&a.s("text")?, a.get("duration")?)).into(),
 
             // ---- viewing ----

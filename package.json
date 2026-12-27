@@ -1,0 +1,21 @@
+{
+  "name": "monsterfx",
+  "private": true,
+  "version": "1.0.0",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "ui": "vite build ui",
+    "check": "svelte-check --workspace ui --tsconfig tsconfig.json --threshold warning && node ui/check-i18n.mjs",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "^6.0.0",
+    "vite": "8.4.6"
+  }
+}

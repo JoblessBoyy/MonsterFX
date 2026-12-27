@@ -600,7 +600,8 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             let clips = &mut p.tracks[ti].clips;
             let c = &mut clips[ci];
             let old_end = c.end();
-            let k = c.speed / speed;
+            // Overlays are generated and endless: their speed changes the motion, not the length.
+            let k = if matches!(c.content, Content::Overlay { .. }) { 1.0 } else { c.speed / speed };
             c.duration = ((c.duration as f64 * k).round() as Ticks).max(min);
             c.speed = speed;
             for keys in c.keyframes.values_mut().chain(c.effects.iter_mut().flat_map(|e| e.keyframes.values_mut())) {

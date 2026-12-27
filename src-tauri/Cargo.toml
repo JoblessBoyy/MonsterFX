@@ -3,17 +3,26 @@ name = "monsterfx"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "MonsterFX - free professional video editor"
+description = "MonsterFX video editor"
+
+[[bin]]
+name = "MonsterFX"
+path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 mfx-app = { path = "../crates/mfx-app" }
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 anyhow.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }
 
 [features]
 default = ["custom-protocol"]

@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "bundler", "strict": true, "noImplicitAny": false, "skipLibCheck": true, "types": ["svelte", "vite/client"], "verbatimModuleSyntax": true, "lib": ["ES2023", "DOM", "DOM.Iterable"], "noEmit": true, "allowImportingTsExtensions": true },
+  "include": ["src/**/*"]
+}

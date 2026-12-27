@@ -37,6 +37,7 @@ fn joins_back(c: char) -> bool {
 pub fn prepare(s: &TextSpec) -> String {
     let t: String = s.text.replace("\r\n", "\n").nfc().collect();
     let t: String = match s.digits.as_str() {
+        "persian" => t.chars().map(|c| if c.is_ascii_digit() { char::from_u32(0x6f0 + (c as u32 - 48)).unwrap() } else { c }).collect(),
         "arabic" => t.chars().map(|c| if c.is_ascii_digit() { char::from_u32(0x660 + (c as u32 - 48)).unwrap() } else { c }).collect(),
         "western" => t.chars().map(|c| match c as u32 {
             x @ 0x660..=0x669 => (48 + (x - 0x660) as u8) as char,

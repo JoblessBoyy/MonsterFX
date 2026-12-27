@@ -370,7 +370,7 @@ impl App {
                 "template" => {
                     p = if data.is_object() { serde_json::from_value(data.clone())? } else { presets::template(id)? };
                     let d = secs(p.duration());
-                    span = if n == 1 { (d * 0.12, 0.0) } else { (0.1, d - 0.2) };
+                    span = if n == 1 { (d * 0.12 + 0.28, 0.0) } else { (0.1, d - 0.2) };
                 }
                 _ => bail!("unknown library"),
             }

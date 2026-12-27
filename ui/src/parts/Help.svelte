@@ -1,0 +1,21 @@
+<script lang="ts">
+  import { S } from '../lib/store.svelte'
+  import { T, match } from '../lib/i18n.svelte'
+  let q = $state(''), at = $state(0)
+  // Each guide: title, then steps.
+  const G: [string, string[]][] = [
+    ['Your first video', ['Create a project and pick a frame shape: 16:9 for YouTube, 9:16 for shorts.', 'Import media, then drag it to the timeline.', 'Press S to split a clip at the playhead, and drag clip edges to trim.', 'Add a title from the Text panel.', 'Press Ctrl+E to export.']],
+    ['Cutting to music', ['Put your song on an audio track and select it.', 'Open Audio Studio and choose Find beats. Check the tempo: if it is half or double, press the ½ or 2× button.', 'Choose which media to cut between, a pattern and the actions.', 'Press Preview edit. The proposal appears in the preview and on the timeline.', 'Keep it or discard it. Kept edits are ordinary clips and effects that you can change.']],
+    ['Arabic titles', ['Letters join by their position and lines read from the right automatically.', 'Mix Arabic and English freely; each part uses its own font.', 'Use Kashida to stretch words instead of letter spacing, which would break the joins.', 'Choose Arabic, Persian or Latin digits under Arabic and layout.', 'Animate by word for lyrics. Joined letters always move together.']],
+    ['Lyrics that follow the song', ['Select the title and open Lyric timing.', 'Press Tap along and tap once for each word as you hear it.', 'Adjust single words by typing their time.', 'Pick the highlight colour.']],
+    ['Keyframes', ['Move the playhead, press the diamond next to a value, move again and change the value.', 'Drag yellow diamonds on the clip to retime them.', 'Open the graph in the inspector to choose how the value moves between keyframes.']],
+    ['Monster AI', ['Open Settings, AI providers and add a service. FreeLLMAPI, Ollama and LM Studio can run on your own computer.', 'Press Test connection. MonsterFX sends real requests and shows what works.', 'Describe what you want. Proposed edits appear as a preview and nothing changes until you press Apply.', 'Undo reverts a whole AI edit in one step.', 'If a service does not say which model answered, MonsterFX tells you so instead of guessing.']],
+    ['Masks and mattes', ['Add the Mask effect to a clip to show only part of it.', 'To fill a title with video, put the title above the video and set its blend mode to Stencil alpha.', 'Group both layers into a compound clip to use the result over other footage.']],
+    ['Smooth playback on modest computers', ['Lower Preview quality below the preview. Export quality is not affected.', 'Right-click large videos in the Media panel and make a proxy.', 'Effects marked with a chip icon are heavy; turn them off while you cut.']],
+    ['Moving a project to another computer', ['Run Collect project and media from Search commands (Ctrl+K).', 'Copy the resulting folder. The project finds its media next to it.', 'If a file is missing, use Find them in the Media panel and choose a folder.']],
+  ]
+  const list = $derived(G.map((g, i) => ({ g, i })).filter(({ g }) => !q || match(q, ...[g[0], ...g[1]].flatMap((x) => [x, T(x)]))))
+</script>
+<div class="help"><nav class="scroll"><input class="in" type="search" placeholder={T('Search')} aria-label={T('Search')} bind:value={q} />{#each list as { g, i }}<button class:on={at === i} onclick={() => (at = i)}>{T(g[0])}</button>{/each}<button onclick={() => (S.modal = 'tour')}>{T('Getting started')}</button><button onclick={() => (S.modal = 'shortcuts')}>{T('Keyboard shortcuts')}</button></nav>
+  <article class="scroll"><h1>{T(G[at][0])}</h1><ol>{#each G[at][1] as s}<li>{T(s)}</li>{/each}</ol></article></div>
+<style>.help { display: grid; grid-template-columns: 240px 1fr; width: min(820px, 92vw); height: 460px } nav { padding: 12px; border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px } nav button { padding: 7px 10px; border-radius: 7px } nav button:hover { background: var(--s2) } nav .on { background: var(--s3) } .in { margin-bottom: 8px; flex: none } article { padding: 22px 28px } ol { padding-inline-start: 20px; margin-top: 14px; display: grid; gap: 12px; line-height: 1.6; max-width: 58ch }</style>
