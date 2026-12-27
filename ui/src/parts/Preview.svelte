@@ -159,4 +159,5 @@
   .tc { font-size: 13px; white-space: nowrap; overflow: hidden } .mid { gap: 2px } .rt { justify-content: end; gap: 2px; min-width: 0 }
   .playb { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--fg); color: var(--bg); margin: 0 6px } .playb:hover:not(:disabled) { background: var(--accent2) }
   .mini { background: none; border: 0; color: var(--fg2); font-size: 12px; min-height: 26px; border-radius: 6px; max-width: 98px } .mini:hover { background: var(--s3); color: var(--fg) }
+  @container (max-width: 380px) { .mid .ib:last-child { display: none } .ctl { grid-template-columns: auto auto 1fr; gap: 4px } .playb { margin: 0 2px } .tc { font-size: 12px } }
 </style>
