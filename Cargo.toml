@@ -9,7 +9,7 @@ license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 anyhow = "1"
 parking_lot = "0.12"
 uuid = { version = "1", features = ["v4"] }
