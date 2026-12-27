@@ -17,7 +17,9 @@ for (let i = 0; i < 60 && !b; i++) { await new Promise((r) => setTimeout(r, 1000
     .catch((e) => { why = String(e).slice(0, 500); return null }); if (exited !== null) break }
 ok('the program starts and shows its window', !!b, b ? '' : { exited, why })
 if (b) {
-  const p = b.contexts()[0].pages()[0]
+  let p
+  for (let i = 0; i < 60 && !p; i++) { p = b.contexts().flatMap((c) => c.pages()).find((x) => x.url().includes('tauri')); if (!p) await new Promise((r) => setTimeout(r, 500)) }
+  if (!p) { ok('the window has a page', false); app.kill(); process.exit(1) }
   p.setDefaultTimeout(30000)
   const errs = []
   p.on('pageerror', (e) => errs.push(e.message))
