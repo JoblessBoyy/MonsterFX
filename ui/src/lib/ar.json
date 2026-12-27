@@ -1885,5 +1885,6 @@
 "{0} is not a file": "{0} ليس ملفًا",
 "{0} is not a media file MonsterFX can read": "{0} ليس ملف وسائط يستطيع MonsterFX قراءته",
 "{0} has no video, audio or image content": "{0} لا يحتوي فيديو أو صوتًا أو صورة",
-"End": "النهاية"
+"End": "النهاية",
+"Open the sample project": "فتح المشروع النموذجي"
 }

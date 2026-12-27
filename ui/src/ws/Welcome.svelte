@@ -27,7 +27,7 @@
     <div class="rec">{#each S.recents.slice(0, 12) as r (r.path)}
       <button class="pj" class:gone={r.missing} onclick={() => (r.missing ? st.toast(T('This file is no longer at {0}', r.path), 'warning') : st.openPath(r.path))} oncontextmenu={(e) => ctx(e, r)} title={r.path}>
         <span class="im">{#await image('poster', { id: r.id })}{:then u}<img src={u} alt="" />{:catch}<Icon n="film" s={26} />{/await}<span class="du num">{st.clock(r.seconds ?? 0)}</span></span><b class="cut"><bdi>{r.name}</bdi></b><span class="dim sm num">{r.width}×{r.height} · {+(r.fps ?? 0).toFixed(2)} fps</span><span class="dim sm">{r.missing ? T('File not found') : date(r.modified ?? r.at)}</span></button>
-    {:else}<p class="mut">{T('Projects you save appear here.')}</p>{/each}</div>
+    {:else}<p class="mut">{T('Projects you save appear here.')}</p>{#if S.boot.sample}<button class="btn" style="justify-self:start" onclick={() => st.attempt(async () => st.openPath(await rpc('sample_copy')))}><Icon n="film" />{T('Open the sample project')}</button>{/if}{/each}</div>
     <h2>{T('Start from a template')}</h2><TemplateGrid limit={6} small /><button class="btn quiet" style="align-self:start" onclick={() => (S.ws = 'templates')}>{T('All templates')}</button>
   </div>
   <div class="col side">

@@ -48,7 +48,7 @@ impl App {
                 "speed_ramps": presets::speed_ramps(), "audio": audio::dsp::list(), "text_default": TextSpec::default(),
                 "fonts": fonts::Fonts::global().families(), "favs": self.db.favs()?, "presets": self.db.presets()?, "assets": self.db.assets()?,
                 "recents": self.db.recents()?, "recovery": self.recovery_list(), "media_ext": crate::files::MEDIA_EXT,
-                "open": self.open_path.lock().take(), "data_dir": self.dirs.data,
+                "open": self.open_path.lock().take(), "sample": std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d.join("sample").is_dir())), "data_dir": self.dirs.data,
             })
             .into(),
             "events" => self.wait_events(a.get("since")?, a.opt("ms").unwrap_or(20_000)).into(),
@@ -68,6 +68,16 @@ impl App {
             "project_save" => json!({"path": self.project_save(a.opt::<String>("path").as_deref())?}).into(),
             "project_close" => { self.project_close(); return ok() }
             "project" => self.doc_view().into(),
+            // The sample that comes with the program, copied so that edits never touch the installed one.
+            "sample_copy" => {
+                let from = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("sample"))).filter(|p| p.is_dir()).context("the sample project is not installed")?;
+                let to = self.dirs.data.join("Sample project");
+                if !to.is_dir() {
+                    copy_tree(&from, &to)?;
+                }
+                let f = std::fs::read_dir(&to)?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "mfx")).context("the sample project is not installed")?;
+                json!(f).into()
+            }
             "project_peek" => json!(meta_of(&store::load(Path::new(&a.s("path")?))?)).into(),
             "project_duplicate" => {
                 let (from, to) = (a.s("path")?, a.s("to")?);
@@ -346,4 +356,13 @@ fn free_space(p: &Path) -> Option<u64> {
         let o = std::process::Command::new("df").args(["-Pk"]).arg(dir).output().ok()?;
         String::from_utf8_lossy(&o.stdout).lines().nth(1)?.split_whitespace().nth(3)?.parse::<u64>().ok().map(|k| k * 1024)
     }
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)?.flatten() {
+        let t = to.join(e.file_name());
+        if e.path().is_dir() { copy_tree(&e.path(), &t)? } else { std::fs::copy(e.path(), t)?; }
+    }
+    Ok(())
 }
