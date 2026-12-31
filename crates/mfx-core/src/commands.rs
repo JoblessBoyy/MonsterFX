@@ -73,6 +73,8 @@ pub enum Command {
     SetTransition { clip_id: String, edge: Edge, transition: Option<Transition> },
     Group { ids: Vec<String> },
     Ungroup { ids: Vec<String> },
+    /// Follow another clip's position, scale and rotation. `t` is the moment at which nothing moves.
+    SetParent { clip_id: String, #[serde(default)] parent_id: Option<String>, #[serde(default)] t: Ticks },
     PasteProperties { from: Box<Clip>, to: Vec<String>, what: Vec<String> },
     AddMarker { t: Ticks, #[serde(default = "user")] kind: String, #[serde(default)] label: String, #[serde(default)] color: String },
     UpdateMarker { id: String, #[serde(default)] t: Option<Ticks>, #[serde(default)] label: Option<String>, #[serde(default)] color: Option<String> },
@@ -421,15 +423,27 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             let fa = p.tracks.iter().position(|t| t.kind.is_audio()).unwrap_or(p.tracks.len());
             let ix = if t.kind.is_audio() { index.clamp(fa, p.tracks.len()) } else { index.min(fa) };
             p.tracks.insert(ix, t);
+            // Dropped inside a folder: join it. Taken away from its folder: leave it.
+            let near = |i: Option<usize>| i.and_then(|i| p.tracks.get(i)).and_then(|t| t.folder.clone());
+            let (a, b) = (near(ix.checked_sub(1)), near(Some(ix + 1)));
+            let own = p.tracks[ix].folder.clone();
+            let id = |f: &Option<Folder>| f.as_ref().map(|f| f.id.clone());
+            let alone = !p.tracks.iter().enumerate().any(|(i, t)| i != ix && t.folder.is_some() && id(&t.folder) == id(&own));
+            if a.is_some() && id(&a) == id(&b) {
+                p.tracks[ix].folder = a;
+            } else if !alone && id(&own) != id(&a) && id(&own) != id(&b) {
+                p.tracks[ix].folder = None;
+            }
         }
         Command::UpdateTrack { id, patch } => {
-            let allowed = ["name", "locked", "hidden", "muted", "solo", "volume"];
+            let allowed = ["name", "locked", "hidden", "muted", "solo", "volume", "color", "folder"];
             let o = patch.as_object().ok_or_else(|| anyhow!("patch must be an object"))?;
             if let Some(k) = o.keys().find(|k| !allowed.contains(&k.as_str())) {
                 bail!("track field '{k}' cannot be changed");
             }
             let i = track_ix(p, &id)?;
             let mut t: Track = patched(&Track { clips: vec![], ..p.tracks[i].clone() }, &patch)?;
+            ensure!(t.color.is_empty() || fx::parse_color(&t.color).is_some(), "'{}' is not a colour", t.color);
             t.volume = finite(t.volume, "volume")?.clamp(-60.0, 24.0);
             t.clips = std::mem::take(&mut p.tracks[i].clips);
             p.tracks[i] = t;
@@ -773,6 +787,26 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                 clip_mut(p, id)?.group = None;
             }
         }
+        Command::SetParent { clip_id, parent_id, t } => {
+            let (ti, ci) = find(p, &clip_id)?;
+            let mut c = p.tracks[ti].clips[ci].clone();
+            match parent_id {
+                None => p.release(&mut c, t),
+                Some(id) => {
+                    ensure!(!p.tracks[ti].kind.is_audio(), "sound has no position to follow");
+                    let (pt, _) = p.find_clip(&id).ok_or_else(|| anyhow!("clip {id} does not exist"))?;
+                    ensure!(!p.tracks[pt].kind.is_audio(), "sound has no position to follow");
+                    let mut up = Some(id.clone());
+                    while let Some(u) = up {
+                        ensure!(u != clip_id, "a layer cannot follow itself or a layer that follows it");
+                        up = p.clip(&u).and_then(|c| c.parent.as_ref()).map(|x| x.id.clone());
+                    }
+                    let bind = mul(&invert(&p.placement(p.clip(&id).unwrap(), t)), &p.parent_placement(&c, t));
+                    c.parent = Some(Parent { id, bind });
+                }
+            }
+            p.tracks[ti].clips[ci] = c;
+        }
         Command::PasteProperties { from, to, what } => {
             for id in &to {
                 let mut c = clip_mut(p, id)?.clone();
@@ -908,6 +942,22 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
     Ok(made)
 }
 
+/// Links that an edit left without a target, and tracks added in the middle of a folder.
+fn tidy(old: &Project, tracks: &mut [Track]) {
+    let ids: std::collections::HashSet<String> = tracks.iter().flat_map(|t| &t.clips).map(|c| c.id.clone()).collect();
+    for c in tracks.iter_mut().flat_map(|t| &mut t.clips) {
+        if c.parent.as_ref().is_some_and(|p| !ids.contains(&p.id)) {
+            let t = c.start;
+            old.release(c, t);
+        }
+    }
+    for i in 1..tracks.len().saturating_sub(1) {
+        if tracks[i].folder.is_none() && tracks[i - 1].folder.is_some() && tracks[i - 1].folder.as_ref().map(|f| &f.id) == tracks[i + 1].folder.as_ref().map(|f| &f.id) {
+            tracks[i].folder = tracks[i - 1].folder.clone();
+        }
+    }
+}
+
 /// Apply a batch to a copy, optionally inside a compound clip's sequence. All or nothing.
 pub fn apply_all(p: &Project, scope: Option<&str>, cmds: Vec<Command>) -> Result<(Project, Vec<String>)> {
     let mut n = p.clone();
@@ -932,6 +982,8 @@ pub fn apply_all(p: &Project, scope: Option<&str>, cmds: Vec<Command>) -> Result
         std::mem::swap(&mut n.tracks, &mut t);
         n.sequences[i].tracks = t;
     }
+    tidy(p, &mut n.tracks);
+    n.sequences.iter_mut().for_each(|s| tidy(p, &mut s.tracks));
     let bad = n.validate();
     ensure!(bad.is_empty(), "the edit would damage the project: {}", bad.join("; "));
     Ok((n, made))
@@ -1035,6 +1087,8 @@ pub fn describe(c: &Command, p: &Project) -> String {
         },
         Command::Group { .. } => "Group clips".into(),
         Command::Ungroup { .. } => "Ungroup clips".into(),
+        Command::SetParent { clip_id, parent_id: Some(x), .. } => format!("Make {} follow {}", n(clip_id), n(x)),
+        Command::SetParent { clip_id, .. } => format!("Remove the parent of {}", n(clip_id)),
         Command::PasteProperties { to, .. } => format!("Paste properties to {} clip(s)", to.len()),
         Command::AddMarker { t, .. } => format!("Add marker at {:.2}s", secs(*t)),
         Command::UpdateMarker { .. } => "Change marker".into(),

@@ -476,3 +476,55 @@ fn templates_render_and_accept_media() {
         }
     }
 }
+
+#[test]
+fn layers_follow_their_parent() {
+    let mut r = renderer();
+    let o = Opts { w: 320, h: 180, ..Default::default() };
+    let boxed = |color: &str, x: f64, y: f64| { let mut c = solid(color, 0.0, 2.0); c.transform.scale_x = 0.2; c.transform.scale_y = 0.2; c.transform.x = x; c.transform.y = y; c };
+    let (a, b) = (boxed("#ff0000", 0.0, 0.0), boxed("#00ff00", 0.25, 0.0));
+    let p = small(320, 180, 30);
+    let v: Vec<String> = p.tracks.iter().filter(|t| t.kind == TrackKind::Video).map(|t| t.id.clone()).collect();
+    let p = apply_all(&p, None, vec![Command::AddClip { track_id: Some(v[1].clone()), clip: a.clone(), mode: Place::Free }, Command::AddClip { track_id: Some(v[0].clone()), clip: b.clone(), mode: Place::Free }]).unwrap().0;
+    let before = r.frame(&p, 0, o).unwrap();
+    let p = apply_all(&p, None, vec![Command::SetParent { clip_id: b.id.clone(), parent_id: Some(a.id.clone()), t: 0 }]).unwrap().0;
+    assert!(differs(&before, &r.frame(&p, 0, o).unwrap()) < 0.05, "choosing a parent must not move anything");
+    let turn = |patch| apply_all(&p, None, vec![Command::PatchClip { id: a.id.clone(), patch }]).unwrap().0;
+    // Quarter turn clockwise: the child swings from the right to below. 0.25 of the width is 80 px.
+    let i = r.frame(&turn(serde_json::json!({"transform": {"rotation": 90.0}})), 0, o).unwrap();
+    assert_eq!(px(&i, 0.5, (90.0 + 80.0) / 180.0), [0, 255, 0]);
+    assert_eq!(px(&i, 0.75, 0.5), [0, 0, 0]);
+    let i = r.frame(&turn(serde_json::json!({"transform": {"x": -0.25}})), 0, o).unwrap();
+    assert_eq!((px(&i, 0.25, 0.5), px(&i, 0.5, 0.5)), ([255, 0, 0], [0, 255, 0]));
+    // No loops, and a deleted parent lets go.
+    assert!(apply_all(&p, None, vec![Command::SetParent { clip_id: a.id.clone(), parent_id: Some(b.id.clone()), t: 0 }]).is_err());
+    let q = apply_all(&p, None, vec![Command::DeleteClips { ids: vec![a.id.clone()], ripple: false }]).unwrap().0;
+    assert!(q.clip(&b.id).unwrap().parent.is_none());
+    // Letting go leaves the child where it was seen.
+    let turned = turn(serde_json::json!({"transform": {"rotation": 90.0}}));
+    for cmd in [Command::DeleteClips { ids: vec![a.id.clone()], ripple: false }, Command::SetParent { clip_id: b.id.clone(), parent_id: None, t: 0 }] {
+        let q = apply_all(&turned, None, vec![cmd]).unwrap().0;
+        assert!(q.clip(&b.id).unwrap().parent.is_none());
+        assert_eq!(px(&r.frame(&q, 0, o).unwrap(), 0.5, (90.0 + 80.0) / 180.0), [0, 255, 0]);
+    }
+    // Solo shows only that layer.
+    let q = apply_all(&p, None, vec![Command::UpdateTrack { id: v[0].clone(), patch: serde_json::json!({"solo": true}) }]).unwrap().0;
+    let i = r.frame(&q, 0, o).unwrap();
+    assert_eq!((px(&i, 0.5, 0.5), px(&i, 0.75, 0.5)), ([0, 0, 0], [0, 255, 0]));
+    let back: Project = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    assert_eq!(back, p);
+}
+
+#[test]
+fn folders_keep_their_tracks_together() {
+    let mut p = small(320, 180, 30);
+    for _ in 0..3 { p = apply_all(&p, None, vec![Command::AddTrack { kind: TrackKind::Video, name: None, index: Some(0), id: None }]).unwrap().0; }
+    let id: Vec<String> = p.tracks.iter().map(|t| t.id.clone()).collect();
+    let f = serde_json::json!({"folder": {"id": "f", "name": "Titles"}});
+    let p = apply_all(&p, None, vec![Command::UpdateTrack { id: id[0].clone(), patch: f.clone() }, Command::UpdateTrack { id: id[1].clone(), patch: f }]).unwrap().0;
+    let of = |p: &Project, i: usize| p.tracks.iter().find(|t| t.id == id[i]).unwrap().folder.is_some();
+    let into = apply_all(&p, None, vec![Command::MoveTrack { id: id[2].clone(), index: 1 }]).unwrap().0;
+    assert!(of(&into, 0) && of(&into, 1) && of(&into, 2));
+    let out = apply_all(&p, None, vec![Command::MoveTrack { id: id[0].clone(), index: 3 }]).unwrap().0;
+    assert!(!of(&out, 0) && of(&out, 1));
+}

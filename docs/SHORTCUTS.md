@@ -44,6 +44,18 @@ Every shortcut can be changed under **Settings → Keyboard shortcuts** (Ctrl+/)
 | Move left one frame | `Alt+Left` |
 | Move right one frame | `Alt+Right` |
 
+## Layers
+
+| Command | Keys |
+|---|---|
+| Group layers | `Ctrl+Alt+G` |
+| Show animated properties | `U` |
+| Show effects of the layer | `E` |
+| Show position | `P` |
+| Show scale | `Alt+S` |
+| Show rotation | `Alt+R` |
+| Show opacity | `Alt+T` |
+
 ## Playback
 
 | Command | Keys |
@@ -104,7 +116,7 @@ Every shortcut can be changed under **Settings → Keyboard shortcuts** (Ctrl+/)
 
 | Action | Effect |
 |---|---|
-| Wheel | Scroll tracks |
+| Wheel | Scroll layers |
 | Ctrl + wheel | Zoom at the pointer |
 | Shift + wheel | Scroll in time |
 | Drag a clip edge | Trim |
@@ -112,3 +124,11 @@ Every shortcut can be changed under **Settings → Keyboard shortcuts** (Ctrl+/)
 | Ctrl or Shift + click | Add to the selection |
 | Right-click | Menu for the clip, track, marker or keyframe |
 | Double-click a compound clip | Open it |
+| Drag a layer name | Reorder; onto a group to put it inside |
+| Drag the swirl next to Parent | Choose the layer to follow |
+| Drag an orange value | Change it (Shift is 10 times faster, Ctrl 10 times finer); click to type |
+| Stopwatch | Start or stop animating a property |
+| Drag a keyframe | Move it, with all selected keyframes |
+| Drag on empty property rows | Select several keyframes |
+| Right-click a keyframe | Easing, copy, graph, remove |
+| Drag the ends of the bar under the ruler | Set the work area |

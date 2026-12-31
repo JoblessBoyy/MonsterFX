@@ -22,7 +22,7 @@ export function T(s: string, ...a: any[]): string {
   const r = a.length ? t.replace(/\{(\d)\}/g, (_, i) => String(a[+i] ?? '')) : t
   if (l.lang === 'ar') return r
   // English singular and plural.
-  return r.replace(/(\d+) clip\(s\)/, (_, n) => `${n} ${n === '1' ? 'clip' : 'clips'}`).replace(/\b1 ((?:proposed |selected |media |new )?)(change|clip|item|file|edit|slot|project|preset|frame|effect)s\b/g, '1 $1$2')
+  return r.replace(/(\d+) clip\(s\)/, (_, n) => `${n} ${n === '1' ? 'clip' : 'clips'}`).replace(/\b1 ((?:proposed |selected |media |new )?)(change|clip|item|file|edit|slot|project|preset|frame|keyframe|effect)s\b/g, '1 $1$2')
 }
 /** Names that come from the engine's catalogue. */
 export const N = (s: string): string => (l.lang === 'ar' ? T(s) : pretty(s))

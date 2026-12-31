@@ -38,3 +38,18 @@ export function sourceOffset(c: Clip, t: number): number {
   if (x > l.at) a += (x - l.at) * l.speed
   return a * c.duration * c.speed
 }
+
+// Parenting, the same maths as Project::placement. [a b c d x y] sends (u, v) to (au + cv + x, bu + dv + y);
+// distances are in frame heights from the centre of the frame.
+export type Affine = number[]
+export const mul = (m: Affine, n: Affine): Affine => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+export function placed(c: Clip, t: number, aspect: number): Affine {
+  const p = (k: string) => { const l = c.keyframes?.[k]; return l?.length ? interp(l, t - c.start) : c.transform[k] }
+  const sx = Math.max(p('scale_x'), 1e-4), sy = Math.max(p('scale_y'), 1e-4), r = (p('rotation') * Math.PI) / 180, s = Math.sin(r), k = Math.cos(r)
+  return [k * sx, s * sx, -s * sy, k * sy, p('x') * aspect, p('y')]
+}
+export function parentOf(c: Clip, t: number, aspect: number, find: (id: string) => Clip | undefined): Affine | null {
+  let m: Affine | null = null
+  for (let up = c.parent, i = 0; up && i < 64; i++) { const pc = find(up.id); if (!pc) break; m = mul(placed(pc, t, aspect), mul(up.bind, m ?? [1, 0, 0, 1, 0, 0])); up = pc.parent }
+  return m
+}

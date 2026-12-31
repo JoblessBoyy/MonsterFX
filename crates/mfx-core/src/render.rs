@@ -295,8 +295,10 @@ impl Renderer {
         if depth > 8 {
             return None;
         }
+        // Solo on any picture track shows only the soloed ones, as it does for sound.
+        let solo = tracks.iter().any(|t| t.solo && !t.kind.is_audio());
         for (ti, tr) in tracks.iter().enumerate().rev() {
-            if tr.hidden || tr.kind.is_audio() {
+            if tr.hidden || tr.kind.is_audio() || (solo && !tr.solo) {
                 continue;
             }
             let Some(ci) = tr.clip_at(t) else { continue };
@@ -325,17 +327,15 @@ impl Renderer {
     fn composite(&mut self, cx: &Ctx, c: &Clip, t: Ticks, layer: &T, back: Option<T>, blend: f32) -> T {
         let back = back.unwrap_or_else(|| self.dummy.clone());
         let g = |p: &str| c.prop(p, t);
-        let (sx, sy) = (g("scale_x").max(1e-4), g("scale_y").max(1e-4));
-        let a = g("rotation").to_radians();
-        let (cs, sn) = (a.cos(), a.sin());
-        let aspect = cx.w as f64 / cx.h as f64;
-        let m = [cs / sx, sn / sx, -sn / sy, cs / sy, g("x") * aspect, g("y"), g("opacity").clamp(0.0, 1.0), blend as f64];
+        let f = cx.p.placement(c, t);
+        let i = invert(&f);
+        let (sx, sy) = (f[0].hypot(f[1]), f[2].hypot(f[3]));
+        let m = [i[0], i[2], i[1], i[3], f[4], f[5], g("opacity").clamp(0.0, 1.0), blend as f64];
         let mut p: Vec<f32> = m.iter().map(|v| *v as f32).collect();
         let small = sx.min(sy) * cx.w as f64 / layer.w as f64;
         p.push(if small < 0.3 { 4.0 } else if small < 0.7 { 2.0 } else { 1.0 });
         // Antialias the layer edge only when it is visible inside the frame.
-        let moved = sx != 1.0 || sy != 1.0 || a != 0.0 || g("x") != 0.0 || g("y") != 0.0;
-        p.push(if moved { (1.0 / sx.min(sy)) as f32 } else { 0.0 });
+        p.push(if f != IDENTITY { (1.0 / sx.min(sy)) as f32 } else { 0.0 });
         self.pass("composite", cx.w, cx.h, &p, layer, &back)
     }
 

@@ -7,11 +7,13 @@ export type Effect = { id: string; effect: string; enabled: boolean; intensity: 
 export type Transition = { kind: string; duration: Ticks; params: Params }
 export type AudioFx = { id: string; kind: string; enabled: boolean; params: Record<string, number> }
 export type Clip = {
-  id: string; name: string; start: Ticks; duration: Ticks; source_in: Ticks; speed: number; speed_ramp?: { at: number; speed: number }[]; reverse: boolean; freeze: boolean; group: string | null
+  id: string; name: string; start: Ticks; duration: Ticks; source_in: Ticks; speed: number; speed_ramp?: { at: number; speed: number }[]; reverse: boolean; freeze: boolean; group: string | null; parent?: { id: string; bind: number[] } | null
   content: any; transform: any; blend: string; effects: Effect[]; transition_in: Transition | null; transition_out: Transition | null; keyframes?: Record<string, Key[]>
   audio: { volume: number; pan: number; muted: boolean; fade_in: Ticks; fade_out: Ticks; duck: number; keep_pitch: boolean; chain: AudioFx[] }
 }
-export type Track = { id: string; kind: 'video' | 'overlay' | 'text' | 'adjustment' | 'audio'; name: string; locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number; clips: Clip[] }
+export type Track = { id: string; kind: 'video' | 'overlay' | 'text' | 'adjustment' | 'audio'; name: string; locked: boolean; hidden: boolean; muted: boolean; solo: boolean; volume: number; color?: string; folder?: { id: string; name: string } | null; clips: Clip[] }
+/** One keyframe: `t` is clip time, `e` the effect it belongs to. */
+export type KeyRef = { clip: string; e?: string; p: string; t: Ticks }
 export type Media = { id: string; name: string; path: string; kind: 'video' | 'audio' | 'image'; duration: Ticks; width: number; height: number; fps: Fps | null; has_audio: boolean; codec: string; size: number; channels: number; sample_rate: number }
 export type Fps = { num: number; den: number }
 export type Marker = { id: string; t: Ticks; kind: string; label: string; color: string }

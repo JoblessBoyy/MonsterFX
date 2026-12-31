@@ -4,10 +4,11 @@ import { rpc } from './rpc'
 import { T } from './i18n.svelte'
 import * as st from './store.svelte'
 import { S } from './store.svelte'
+import { reveal } from './layers.svelte'
 
 export type Action = { id: string; label: string; group: string; key: string; run: () => any; when?: () => boolean }
 const doc = () => !!S.doc
-const sel = () => S.sel.length > 0
+const sel = () => S.sel.length > 0, any = () => S.sel.length > 0 || S.keySel.length > 0, pick = () => S.sel.length > 0 || S.layers.length > 0
 const go = (w: st.Ws) => () => { S.ws = w }
 const toggleSet = (a: string, b: string) => () => st.set({ [a]: { [b]: !S.settings[a][b] } })
 let shuttle = 0
@@ -35,17 +36,24 @@ export const ACTIONS: Action[] = [
   { id: 'undo', label: 'Undo', group: 'Edit', key: 'Ctrl+Z', run: st.undo, when: doc },
   { id: 'redo', label: 'Redo', group: 'Edit', key: 'Ctrl+Y', run: st.redo, when: doc },
   { id: 'split', label: 'Split at playhead', group: 'Edit', key: 'S', run: st.split, when: doc },
-  { id: 'delete', label: 'Delete', group: 'Edit', key: 'Delete', run: () => st.remove(), when: sel },
+  { id: 'delete', label: 'Delete', group: 'Edit', key: 'Delete', run: () => st.remove(), when: any },
   { id: 'ripple_delete', label: 'Delete and close gap', group: 'Edit', key: 'Shift+Delete', run: () => st.remove(true), when: sel },
   { id: 'duplicate', label: 'Duplicate', group: 'Edit', key: 'Ctrl+D', run: st.duplicate, when: sel },
-  { id: 'copy', label: 'Copy', group: 'Edit', key: 'Ctrl+C', run: st.copy, when: sel },
+  { id: 'copy', label: 'Copy', group: 'Edit', key: 'Ctrl+C', run: st.copy, when: any },
   { id: 'cut', label: 'Cut', group: 'Edit', key: 'Ctrl+X', run: () => { st.copy(); void st.remove(false) }, when: sel },
   { id: 'paste', label: 'Paste', group: 'Edit', key: 'Ctrl+V', run: st.paste, when: doc },
   { id: 'paste_props', label: 'Paste properties', group: 'Edit', key: 'Ctrl+Shift+V', run: () => st.pasteProps(), when: sel },
   { id: 'select_all', label: 'Select all', group: 'Edit', key: 'Ctrl+A', run: () => (S.sel = [...S.clips.keys()]), when: doc },
-  { id: 'deselect', label: 'Clear selection', group: 'Edit', key: 'Escape', run: () => { S.sel = []; S.full = false; S.menu = null } },
+  { id: 'deselect', label: 'Clear selection', group: 'Edit', key: 'Escape', run: () => { S.sel = []; S.keySel = []; S.layers = []; S.full = false; S.menu = null } },
   { id: 'group', label: 'Group', group: 'Edit', key: 'Ctrl+G', run: st.group, when: sel },
   { id: 'ungroup', label: 'Ungroup', group: 'Edit', key: 'Ctrl+Shift+G', run: st.ungroup, when: sel },
+  { id: 'folder', label: 'Group layers', group: 'Layers', key: 'Ctrl+Alt+G', run: st.folder, when: pick },
+  { id: 'reveal_keys', label: 'Show animated properties', group: 'Layers', key: 'U', run: () => reveal('keys'), when: pick },
+  { id: 'reveal_effects', label: 'Show effects of the layer', group: 'Layers', key: 'E', run: () => reveal('effects'), when: pick },
+  { id: 'reveal_position', label: 'Show position', group: 'Layers', key: 'P', run: () => reveal('position'), when: pick },
+  { id: 'reveal_scale', label: 'Show scale', group: 'Layers', key: 'Alt+S', run: () => reveal('scale'), when: pick },
+  { id: 'reveal_rotation', label: 'Show rotation', group: 'Layers', key: 'Alt+R', run: () => reveal('rotation'), when: pick },
+  { id: 'reveal_opacity', label: 'Show opacity', group: 'Layers', key: 'Alt+T', run: () => reveal('opacity'), when: pick },
   { id: 'nest', label: 'Make compound clip', group: 'Edit', key: 'Alt+G', run: st.nest, when: sel },
   { id: 'trim_start', label: 'Trim start to playhead', group: 'Edit', key: 'Q', run: () => st.trimTo('start'), when: sel },
   { id: 'trim_end', label: 'Trim end to playhead', group: 'Edit', key: 'W', run: () => st.trimTo('end'), when: sel },

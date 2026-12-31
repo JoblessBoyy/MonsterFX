@@ -3,7 +3,7 @@
 import { ask, confirm } from './ask.svelte'
 import { setLang, T } from './i18n.svelte'
 import { rpc, shell, forget } from './rpc'
-import { TPS, type AudioFx, type Clip, type Cmd, type Doc, type Fps, type FxDef, type Job, type Kind, type Media, type Param, type Project, type Ticks, type Track } from './types'
+import { TPS, type AudioFx, type Clip, type Cmd, type Doc, type Fps, type FxDef, type Job, type Key, type KeyRef, type Kind, type Media, type Param, type Project, type Ticks, type Track } from './types'
 
 export const WORKSPACES = ['welcome', 'edit', 'media', 'effects', 'transitions', 'overlays', 'typography', 'audio', 'templates', 'ai', 'export', 'settings'] as const
 export type Ws = (typeof WORKSPACES)[number]
@@ -26,6 +26,10 @@ class Store {
   doc = $state.raw<Doc | null>(null)
   sel = $state.raw<string[]>([])
   trackSel = $state<string | null>(null)
+  /** Layers picked in the list, for grouping and moving. */
+  layers = $state.raw<string[]>([])
+  keySel = $state.raw<KeyRef[]>([])
+  keyClip = $state.raw<(KeyRef & { v: number; ease: any })[]>([])
   /** Open compound clip. */
   scope = $state<string | null>(null)
   t = $state(0)
@@ -115,6 +119,8 @@ function setDoc(d: Doc | null) {
   if (d?.project.id !== was) { S.sel = []; S.scope = null; S.inOut = { a: null, b: null } }
   else if (S.scope && !d?.project.sequences.some((s) => s.id === S.scope)) setScope(null)
   if (S.sel.some((id) => !S.clips.has(id))) S.sel = S.sel.filter((id) => S.clips.has(id))
+  if (S.keySel.length) S.keySel = S.keySel.filter((k) => keyAt(k))
+  if (S.layers.length) S.layers = S.layers.filter((id) => S.tracks.some((t) => t.id === id))
   shell.title(d ? `${d.dirty ? '• ' : ''}${d.project.name} - MonsterFX` : 'MonsterFX')
 }
 export async function reload() { setDoc(await rpc('project')) }
@@ -306,6 +312,7 @@ export function withGroups(ids: string[]): string[] {
   return [...new Set([...ids, ...[...S.clips.values()].filter((c) => c.group && g.has(c.group)).map((c) => c.id)])]
 }
 export function select(id: string, add = false) {
+  S.keySel = []; S.layers = []
   const ids = withGroups([id])
   S.sel = add ? (S.sel.includes(id) ? S.sel.filter((x) => !ids.includes(x)) : [...S.sel, ...ids]) : [...ids.filter((x) => x !== id), id]
 }
@@ -314,14 +321,26 @@ export async function split() {
   if (!under.length) return toast(T('Move the playhead over a clip to split it.'), 'warning')
   await edit({ op: 'split_clips', ids: under.map((c) => c.id), t: snapFrame(S.t) })
 }
-export const remove = (ripple = S.settings.timeline?.ripple) => S.sel.length && edit({ op: 'delete_clips', ids: S.sel, ripple })
+export function keyAt(r: KeyRef): Key | undefined { const c = S.clips.get(r.clip); return (r.e ? c?.effects.find((e) => e.id === r.e)?.keyframes : c?.keyframes)?.[r.p]?.find((k) => k.t === r.t) }
+/** Selected keyframes are deleted before clips. */
+export const remove = (ripple = S.settings.timeline?.ripple) => S.keySel.length ? edit(S.keySel.map((k) => ({ op: 'remove_keyframe', clip_id: k.clip, effect_id: k.e, prop: k.p, t: k.t })), 'Remove keyframe') : S.sel.length && edit({ op: 'delete_clips', ids: S.sel, ripple })
 export const duplicate = async () => { if (!S.sel.length) return; const m = await edit({ op: 'duplicate_clips', ids: S.sel }); if (m) S.sel = m }
 export function copy() {
+  if (S.keySel.length) { S.keyClip = S.keySel.flatMap((r) => { const k = keyAt(r); return k ? [{ ...r, v: k.v, ease: k.ease }] : [] }); toast(T('Copied {0} keyframes', new Set(S.keyClip.map((k) => k.clip + k.e + k.t)).size)); return }
+  S.keyClip = []
   if (!S.sel.length) return
   S.clipboard = { props: S.clip, clips: S.tracks.flatMap((t) => t.clips.filter((c) => S.sel.includes(c.id)).map((c) => ({ clip: JSON.parse(JSON.stringify(c)), track: t.id, kind: t.kind }))) }
   toast(T('Copied {0} clips', S.sel.length))
 }
 export async function paste() {
+  if (S.keyClip.length) {
+    // Onto the selected clip, or back where they came from; the first one lands on the playhead.
+    const t0 = Math.min(...S.keyClip.map((k) => k.t)), one = new Set(S.keyClip.map((k) => k.clip)).size === 1 && S.clip
+    const cmds = S.keyClip.flatMap((k) => { const c = one || S.clips.get(k.clip), src = S.clips.get(k.clip); if (!c) return []; const kind = src?.effects.find((e) => e.id === k.e)?.effect, e = k.e ? (c.effects.find((e) => e.id === k.e) ?? c.effects.find((e) => e.effect === kind)) : undefined, t = Math.round(S.t) - c.start + k.t - t0; return (k.e && !e) || t < 0 || t > c.duration ? [] : [{ op: 'set_keyframe', clip_id: c.id, effect_id: e?.id, prop: k.p, t, v: k.v, ease: k.ease }] })
+    if (!cmds.length) return toast(T('Move the playhead over a layer that has these properties.'), 'warning')
+    if (await edit(cmds, 'Paste keyframes')) S.keySel = cmds.map((k) => ({ clip: k.clip_id, e: k.effect_id, p: k.prop, t: k.t }))
+    return
+  }
   const l = S.clipboard.clips
   if (!l.length) return
   const t0 = Math.min(...l.map((x) => x.clip.start)), groups = new Map<string, string>()
@@ -339,6 +358,23 @@ export async function pasteProps(what = ['transform', 'blend', 'effects', 'audio
 }
 export const group = () => S.sel.length > 1 && edit({ op: 'group', ids: S.sel })
 export const ungroup = () => S.sel.length && edit({ op: 'ungroup', ids: S.sel })
+const layerPick = () => S.tracks.filter((t) => (S.layers.length ? S.layers.includes(t.id) : t.clips.some((c) => S.sel.includes(c.id))))
+/** Put layers into one folder. Sound stays below pictures, so a mixed choice makes two folders. */
+export async function folder() {
+  const l = layerPick()
+  if (!l.length) return toast(T('Select the layers to group first.'), 'warning')
+  const n = new Set(S.tracks.map((t) => t.folder?.id).filter(Boolean)).size, cmds: Cmd[] = []
+  let i = n
+  for (const part of [l.filter((t) => t.kind !== 'audio'), l.filter((t) => t.kind === 'audio')]) {
+    if (!part.length) continue
+    const f = { id: uid(), name: T('Group {0}', ++i) }, first = S.tracks.indexOf(part[0])
+    // The ones above keep their place, so each layer goes right under the one before it.
+    part.forEach((t) => cmds.push({ op: 'update_track', id: t.id, patch: { folder: f } }))
+    part.forEach((t, k) => { if (k) cmds.push({ op: 'move_track', id: t.id, index: first + k }) })
+  }
+  await edit(cmds, 'Group layers')
+}
+export const unfolder = (id: string) => edit(S.tracks.filter((t) => t.folder?.id === id).map((t) => ({ op: 'update_track', id: t.id, patch: { folder: null } })), 'Ungroup layers')
 export async function nest() { if (S.sel.length) { const m = await edit({ op: 'nest', ids: S.sel, name: T('Compound {0}', (S.project?.sequences.length ?? 0) + 1) }); if (m) S.sel = m } }
 export const freeze = () => { const c = S.clip; if (!c || S.t < c.start || S.t >= end(c)) return toast(T('Move the playhead over the selected clip.'), 'warning'); void edit({ op: 'freeze_frame', id: c.id, t: snapFrame(S.t), duration: snapFrame(ticks(1.5)) }) }
 export const reverse = () => { const c = S.clip; if (c) void edit({ op: 'set_reverse', id: c.id, reverse: !c.reverse }) }

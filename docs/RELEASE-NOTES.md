@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.1.0
+
+The timeline is now a layer timeline.
+
+- Layer list with picture, sound, solo and lock switches, label colours, numbers, effect switch, blend mode and parent. The columns can be resized or reduced.
+- Layers open to show Transform, Crop, every effect and Sound, with values that can be dragged or typed.
+- Keyframes sit on the timeline next to their property: stopwatch, previous/next, box selection, moving, copying, easing and a graph editor.
+- Parenting: a layer can follow the position, scale and rotation of another layer.
+- Groups: layers can be put in groups that open, close, move, hide and lock together.
+- Work area bar, tabs for compound clips, search for layers and properties, and go to time.
+- Solo now works for pictures as well as sound.
+
+Projects from 1.0.0 open unchanged. Projects saved with 1.1.0 should be opened with 1.1.0 or later.
+
 ## 1.0.0
 
 First release: editor, effects, transitions, overlays, Arabic and English typography, Audio Studio, AI Beat Edit, Monster AI, templates and export. The [README](../README.md) lists what is included.

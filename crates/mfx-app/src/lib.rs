@@ -125,7 +125,7 @@ fn defaults() -> Value {
     json!({
         "language": "en", "theme": "graphite", "accent": "violet", "density": "comfortable", "mode": "creator", "motion": true,
         "layout": {"left": 340, "right": 320, "bottom": 330, "left_open": true, "right_open": true, "bottom_open": true, "preset": "edit"},
-        "timeline": {"snap": true, "ripple": false, "thumbs": true, "waveforms": true, "track_height": 56, "follow": true, "beats": true, "image_seconds": 5},
+        "timeline": {"snap": true, "ripple": false, "thumbs": true, "waveforms": true, "track_height": 56, "row": 28, "outline": 0, "columns": "both", "follow": true, "beats": true, "image_seconds": 5},
         "playback": {"device": "", "loop": false, "safe_areas": false, "mute_scrub": true},
         "preview": {"quality": "balanced", "adaptive": true},
         "cache": {"limit_gb": 20, "dir": ""},

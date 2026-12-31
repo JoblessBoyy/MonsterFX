@@ -132,13 +132,54 @@ pub struct Track {
     /// Track gain in dB.
     #[serde(default)]
     pub volume: f64,
+    /// Label colour as #rrggbb; empty means the colour of the kind.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    /// Neighbouring tracks with the same folder id are shown as one group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Folder>,
     /// Always sorted by start and never overlapping.
     #[serde(default)]
     pub clips: Vec<Clip>,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+}
+
+/// 2D affine map, column by column: [a b c d x y] sends (u, v) to (a*u + c*v + x, b*u + d*v + y).
+pub type Affine = [f64; 6];
+pub const IDENTITY: Affine = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+pub fn mul(m: &Affine, n: &Affine) -> Affine {
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+pub fn invert(m: &Affine) -> Affine {
+    let d = m[0] * m[3] - m[1] * m[2];
+    let d = if d.abs() < 1e-12 { 1e-12 } else { d };
+    let (a, b, c, e) = (m[3] / d, -m[1] / d, -m[2] / d, m[0] / d);
+    [a, b, c, e, -(a * m[4] + c * m[5]), -(b * m[4] + e * m[5])]
+}
+
+/// A clip follows its parent's position, scale and rotation (not its opacity).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Parent {
+    pub id: String,
+    /// Inverse of the parent's placement when it was chosen, so choosing a parent moves nothing.
+    pub bind: Affine,
+}
+
 impl Track {
     pub fn new(kind: TrackKind, name: &str) -> Self {
-        Track { id: new_id(), kind, name: name.into(), locked: false, hidden: false, muted: false, solo: false, volume: 0.0, clips: vec![] }
+        Track { id: new_id(), kind, name: name.into(), locked: false, hidden: false, muted: false, solo: false, volume: 0.0, color: String::new(), folder: None, clips: vec![] }
     }
     pub fn clip_at(&self, t: Ticks) -> Option<usize> {
         let i = self.clips.partition_point(|c| c.start <= t);
@@ -283,6 +324,8 @@ pub struct Clip {
     pub freeze: bool,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Parent>,
     pub content: Content,
     #[serde(default)]
     pub transform: Transform,
@@ -316,6 +359,7 @@ impl Clip {
             reverse: false,
             freeze: false,
             group: None,
+            parent: None,
             content,
             transform: Default::default(),
             blend: normal(),
@@ -556,6 +600,47 @@ impl Project {
     pub fn clip(&self, id: &str) -> Option<&Clip> {
         self.find_clip(id).map(|(t, c)| &self.tracks[t].clips[c])
     }
+    /// A clip anywhere in the project, compound clips included.
+    pub fn any_clip(&self, id: &str) -> Option<&Clip> {
+        self.clip(id).or_else(|| self.sequences.iter().flat_map(|s| &s.tracks).flat_map(|t| &t.clips).find(|c| c.id == id))
+    }
+    /// A clip's own position, rotation and scale. Distances are in frame heights from the centre.
+    fn own_placement(&self, c: &Clip, t: Ticks) -> Affine {
+        let aspect = self.settings.width as f64 / self.settings.height as f64;
+        let (sx, sy) = (c.prop("scale_x", t).max(1e-4), c.prop("scale_y", t).max(1e-4));
+        let (s, k) = c.prop("rotation", t).to_radians().sin_cos();
+        [k * sx, s * sx, -s * sy, k * sy, c.prop("x", t) * aspect, c.prop("y", t)]
+    }
+    /// What a clip's parents do to it at `t`.
+    pub fn parent_placement(&self, c: &Clip, t: Ticks) -> Affine {
+        let mut m = IDENTITY;
+        let mut up = c.parent.as_ref();
+        for _ in 0..64 {
+            let Some(p) = up else { break };
+            let Some(pc) = self.any_clip(&p.id) else { break };
+            m = mul(&self.own_placement(pc, t), &mul(&p.bind, &m));
+            up = pc.parent.as_ref();
+        }
+        m
+    }
+    /// Where a clip is drawn at `t`, parents included.
+    pub fn placement(&self, c: &Clip, t: Ticks) -> Affine {
+        mul(&self.parent_placement(c, t), &self.own_placement(c, t))
+    }
+    /// Let go of the parent. A clip without its own movement stays where it is seen at `t`.
+    pub fn release(&self, c: &mut Clip, t: Ticks) {
+        let m = self.parent_placement(c, t);
+        if m != IDENTITY && !["x", "y", "scale_x", "scale_y", "rotation"].iter().any(|k| c.keyframes.get(*k).is_some_and(|l| !l.is_empty())) {
+            let f = self.placement(c, t);
+            let sx = f[0].hypot(f[1]);
+            c.transform.x = (f[4] * self.settings.height as f64 / self.settings.width as f64).clamp(-5.0, 5.0);
+            c.transform.y = f[5].clamp(-5.0, 5.0);
+            c.transform.scale_x = sx.min(50.0);
+            c.transform.scale_y = ((f[0] * f[3] - f[1] * f[2]) / sx.max(1e-9)).abs().min(50.0);
+            c.transform.rotation = f[1].atan2(f[0]).to_degrees();
+        }
+        c.parent = None;
+    }
     pub fn clip_mut(&mut self, id: &str) -> Option<&mut Clip> {
         self.find_clip(id).map(|(t, c)| &mut self.tracks[t].clips[c])
     }
@@ -596,6 +681,9 @@ impl Project {
                     e.push(format!("clips overlap on '{}' at {:.3}s", tr.name, secs(c.start)));
                 }
                 prev = c.end();
+                if c.parent.as_ref().is_some_and(|p| p.id == c.id || p.bind.iter().any(|v| !v.is_finite())) {
+                    e.push(format!("clip '{}' has an invalid parent", c.name));
+                }
                 if !(c.speed.is_finite() && c.speed > 0.0) {
                     e.push(format!("clip '{}' has an invalid speed", c.name));
                 }

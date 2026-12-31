@@ -3,7 +3,7 @@
   import { S } from '../lib/store.svelte'
   import { T } from '../lib/i18n.svelte'
   import { rpc, shell } from '../lib/rpc'
-  import { interp } from '../lib/ease'
+  import { interp, mul, parentOf, placed } from '../lib/ease'
   import { droppable, track } from '../lib/drag.svelte'
   import { action, hint } from '../lib/actions.svelte'
   import type { Clip } from '../lib/types'
@@ -47,7 +47,14 @@
     const a = Math[c.transform.fit === 'fill' ? 'max' : 'min'](pw / m.width, ph / m.height), w = (m.width * a) / pw, h = (m.height * a) / ph
     return [-w / 2 + w * p(c, 'crop_l'), -h / 2 + h * p(c, 'crop_t'), w / 2 - w * p(c, 'crop_r'), h / 2 - h * p(c, 'crop_b')]
   }
-  const hb = $derived(c && c.content.type !== 'adjustment' ? (() => { const [x0, y0, x1, y1] = sizeOf(c), sx = p(c, 'scale_x'), sy = p(c, 'scale_y'); return { cx: (0.5 + p(c, 'x')) * W, cy: (0.5 + p(c, 'y')) * H, l: x0 * sx * W, t: y0 * sy * H, w: (x1 - x0) * sx * W, h: (y1 - y0) * sy * H, r: p(c, 'rotation') } })() : null)
+  /** What the parents do to this clip, and the box as it is seen on screen. */
+  const up = $derived(c ? parentOf(c, S.t, pw / ph, (id) => S.clips.get(id)) : null)
+  const hb = $derived.by(() => {
+    if (!c || c.content.type === 'adjustment') return null
+    const [x0, y0, x1, y1] = sizeOf(c), own = placed(c, S.t, pw / ph), f = up ? mul(up, own) : own
+    const sx = Math.hypot(f[0], f[1]), sy = (f[0] * f[3] - f[1] * f[2]) / sx
+    return { cx: W / 2 + f[4] * H, cy: H / 2 + f[5] * H, l: x0 * sx * W, t: y0 * sy * H, w: (x1 - x0) * sx * W, h: (y1 - y0) * sy * H, r: (Math.atan2(f[1], f[0]) * 180) / Math.PI }
+  })
   let guide = $state<{ x: boolean; y: boolean }>({ x: false, y: false })
   function put(c: Clip, v: Record<string, number>, label: string) {
     const cmds: any[] = [], patch: any = {}
@@ -58,15 +65,16 @@
   function move(e: PointerEvent) {
     if (!c || e.button) return
     e.preventDefault()
-    const o = c, x = p(o, 'x'), y = p(o, 'y')
+    const o = c, x = p(o, 'x'), y = p(o, 'y'), g = hb!, m = up, d = m ? m[0] * m[3] - m[1] * m[2] : 1
     track(e, (dx, dy, ev) => {
-      let nx = x + dx / W, ny = y + dy / H
-      if (ev.shiftKey) Math.abs(dx) > Math.abs(dy) ? (ny = y) : (nx = x)
-      const sx = Math.abs(nx) * W < 6, sy = Math.abs(ny) * H < 6
-      if (sx) nx = 0
-      if (sy) ny = 0
+      if (ev.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0)
+      const sx = Math.abs(g.cx + dx - W / 2) < 6, sy = Math.abs(g.cy + dy - H / 2) < 6
+      if (sx) dx = W / 2 - g.cx
+      if (sy) dy = H / 2 - g.cy
       guide = { x: sx, y: sy }
-      put(o, { x: nx, y: ny }, 'Move')
+      // A parented clip moves in its parent's directions.
+      const [lx, ly] = m && Math.abs(d) > 1e-9 ? [(m[3] * dx - m[2] * dy) / d, (m[0] * dy - m[1] * dx) / d] : [dx, dy]
+      put(o, { x: st.clamp(x + lx / W, -5, 5), y: st.clamp(y + ly / H, -5, 5) }, 'Move')
     }, (m) => { guide = { x: false, y: false }; if (m) void st.seal() })
   }
   function resize(e: PointerEvent, ex: number, ey: number) {
@@ -84,7 +92,7 @@
   function rotate(e: PointerEvent) {
     if (!c || !hb) return
     e.preventDefault(); e.stopPropagation()
-    const o = c, r = cv.getBoundingClientRect(), ox = r.left + hb.cx, oy = r.top + hb.cy, r0 = hb.r, a0 = Math.atan2(e.clientY - oy, e.clientX - ox)
+    const o = c, r = cv.getBoundingClientRect(), ox = r.left + hb.cx, oy = r.top + hb.cy, r0 = p(o, 'rotation'), a0 = Math.atan2(e.clientY - oy, e.clientX - ox)
     track(e, (_x, _y, ev) => { let v = r0 + ((Math.atan2(ev.clientY - oy, ev.clientX - ox) - a0) * 180) / Math.PI; if (ev.shiftKey) v = Math.round(v / 15) * 15; else if (Math.abs(v - Math.round(v / 90) * 90) < 2) v = Math.round(v / 90) * 90; put(o, { rotation: +v.toFixed(2) }, 'Rotate') }, () => st.seal())
   }
   function drop(d: any) {
