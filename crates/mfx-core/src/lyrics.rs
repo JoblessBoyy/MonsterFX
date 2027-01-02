@@ -57,6 +57,7 @@ pub const STYLES: &[StyleInfo] = &[
     StyleInfo { id: "dark_streaks", name: "Dark Streaks", description: "Bold words stack up one by one on black, each arriving in a burst of light with dust and halftone texture." },
     StyleInfo { id: "red_flash", name: "Red Flash", description: "Small glowing words over red shapes, with negative flashes, focus hits, shake and a choppy 18 frames per second." },
     StyleInfo { id: "collage_monitor", name: "Collage Monitor", description: "Outlined words slam onto bright storybook scenes inside an old computer screen." },
+    StyleInfo { id: "color_whip", name: "Color Whip", description: "Words light up red, then yellow, then white as their colors arrive one after another. Tilted lines whip up and down with a bounce, bursts of light and faded echoes of the line before." },
 ];
 
 fn words(s: &str) -> Vec<&str> {
@@ -182,6 +183,47 @@ fn flashes(at: &[Ticks], on: bool) -> Vec<Key> {
     }
     out
 }
+/// The frame is thrown away before each time and lands from the other side with a bounce.
+/// Returns the position and the blur that belongs to it.
+fn whips(at: &[Ticks], k: f64) -> (Vec<Key>, Vec<Key>) {
+    let (mut pos, mut blur): (Vec<Key>, Vec<Key>) = (vec![], vec![]);
+    let push = |v: &mut Vec<Key>, q: Key| if q.t >= 0 && v.last().is_none_or(|l| l.t < q.t) { v.push(q) };
+    for (i, &t) in at.iter().enumerate() {
+        let way = if i % 2 == 0 { -1.0 } else { 1.0 };
+        let s = from_secs;
+        let end = at.get(i + 1).map_or(Ticks::MAX, |n| n - s(0.17));
+        if t > s(0.17) {
+            push(&mut pos, key(t - s(0.17), 0.0, Ease::EaseIn));
+            push(&mut pos, key(t - s(0.002), way, Ease::Hold));
+            push(&mut blur, key(t - s(0.17), 0.0, Ease::EaseIn));
+        }
+        push(&mut pos, key(t, -way * 0.5 * k, Ease::EaseOut));
+        push(&mut blur, key(t, 0.9 * k, Ease::EaseOut));
+        for (d, y, b) in [(0.1, 0.07, 0.03), (0.15, 0.05, 0.16), (0.24, 0.0, 0.0)] {
+            if t + s(d) < end || y == 0.0 {
+                let at = (t + s(d)).min(end.max(t + s(0.05)));
+                push(&mut pos, key(at, way * y * k, if y == 0.0 { Ease::Hold } else { Ease::EaseInOut }));
+                push(&mut blur, key(at, b * k, if y == 0.0 { Ease::Hold } else { Ease::Linear }));
+            }
+        }
+    }
+    (pos, blur)
+}
+/// On around each time and off in between, so that costly effects rest while nothing happens.
+fn windows(at: &[Ticks], before: f64, after: f64) -> Vec<Key> {
+    let mut out: Vec<Key> = vec![key(0, 0.0, Ease::Hold)];
+    for &t in at {
+        let (a, b) = ((t - from_secs(before)).max(0), t + from_secs(after));
+        if out.last().is_some_and(|k| k.v == 0.0 && k.t >= a) {
+            out.pop();
+            if out.is_empty() { out.push(key(a, 1.0, Ease::Hold)) }
+        } else if out.last().is_some_and(|k| k.v == 0.0) {
+            out.push(key(a, 1.0, Ease::Hold));
+        }
+        out.push(key(b, 0.0, Ease::Hold));
+    }
+    out
+}
 fn keyed(mut e: Effect, p: &str, k: Vec<Key>) -> Option<Effect> {
     if k.is_empty() {
         return None;
@@ -211,6 +253,10 @@ struct Look {
     push: f64,
     /// Applied to your own footage so that it fits the style.
     treat: Vec<Effect>,
+    /// Lines lean by up to this many degrees.
+    tilt: f64,
+    /// Some lines leave a faded copy behind the next.
+    ghosts: bool,
     /// How one scene becomes the next.
     change: Option<(&'static str, f64)>,
     front: Vec<(&'static str, &'static str, Value, f64)>,
@@ -238,6 +284,8 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
                 scenes: vec![("stock_carnival", json!({})), ("stock_carnival", json!({"x": -0.14, "light": 0.7}))],
                 push: 0.014,
                 treat: vec![fx("saturation", json!({"amount": 0.4})), fx("exposure", json!({"stops": -1.4})), fx("split_toning", json!({"shadow": "#0d2a36", "highlight": "#a9c6cc", "amount": 0.55}))],
+                tilt: 0.0,
+                ghosts: false,
                 change: None,
                 front: vec![("stock_branches", "normal", json!({}), 0.95)],
                 top: vec![("film_hairlines", "screen", json!({}), 0.9), ("film_gate", "normal", json!({}), 1.0)],
@@ -253,6 +301,8 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             scenes: vec![("stock_halftone", json!({"amount": 0.42})), ("stock_halftone", json!({"amount": 0.5, "size": 14, "color": "#6f7780"}))],
             push: 0.05,
             treat: vec![fx("saturation", json!({"amount": 0.25})), fx("exposure", json!({"stops": -1.8})), fx("contrast", json!({"amount": 0.25}))],
+            tilt: 0.0,
+            ghosts: false,
             change: Some(("spiral", 0.3)),
             front: vec![("dust_motes", "screen", json!({}), 0.7)],
             top: vec![("film_hairlines", "screen", json!({"amount": 0.25, "specks": 0.8}), 0.7)],
@@ -271,6 +321,8 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             scenes: vec![("stock_red_shapes", json!({})), ("stock_eye", json!({"color": "#8e8a84"})), ("stock_red_shapes", json!({"speed": 2.0, "lines": 0.9}))],
             push: 0.04,
             treat: vec![fx("duotone", json!({})), fx("contrast", json!({"amount": 0.4}))],
+            tilt: 0.0,
+            ghosts: false,
             change: Some(("negative_flash", 0.22)),
             front: vec![("film_hairlines", "screen", json!({"amount": 0.3, "specks": 0.9}), 0.8)],
             top: vec![],
@@ -289,6 +341,8 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             scenes: vec![("stock_meadow", json!({})), ("stock_speed_lines", json!({})), ("stock_halftone", json!({"color": "#ff5fa2", "color2": "#3b1d8f", "size": 18}))],
             push: 0.06,
             treat: vec![fx("vibrance", json!({"amount": 0.7})), fx("contrast", json!({"amount": 0.15}))],
+            tilt: 0.0,
+            ghosts: false,
             change: Some(("zoom_through", 0.25)),
             front: vec![],
             top: vec![("stock_monitor", "normal", json!({}), 1.0)],
@@ -300,6 +354,40 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             ]),
             finish: vec![fx("scan_lines", json!({"amount": 0.16})), fx("film_grain", json!({"amount": 0.1}))],
         },
+        "color_whip" => {
+            let (y, blur) = whips(&t.lines, 0.55 + 0.45 * k);
+            let mut whip = fx("camera_whip", json!({"y": 0, "blur_y": 0}));
+            whip.keyframes = [("y".to_string(), y), ("blur_y".to_string(), blur)].into();
+            let bursts: Vec<Ticks> = t.lines.iter().skip(2).step_by(3).copied().collect();
+            let mut all: Vec<Ticks> = t.words.iter().chain(&t.lines).copied().collect();
+            all.sort();
+            all.dedup();
+            Look {
+                text: json!({"font_arabic": "Lalezar", "font_latin": "Bebas Neue", "weight": 400, "size": 150, "line_spacing": 0.78, "kashida": 1, "color": "#ffffff", "glow": 0.9, "glow_radius": 24, "glow_color": "#dfe9ee", "scatter": 0.3}),
+                per: 2,
+                latin: ("fade", "char", 0.13, 0.75),
+                arabic: ("fade", "char", 0.13, 0.75),
+                scenes: vec![("stock_storm", json!({})), ("stock_red_marks", json!({})), ("stock_curtain", json!({"speed": 0.7})), ("stock_storm", json!({"x": 0.3, "color2": "#bcd6dc"}))],
+                push: 0.035,
+                treat: vec![fx("saturation", json!({"amount": 0.35})), fx("exposure", json!({"stops": -1.6})), fx("contrast", json!({"amount": 0.3}))],
+                tilt: 5.0,
+                ghosts: true,
+                change: None,
+                front: vec![],
+                top: vec![("film_gate", "normal", json!({}), 1.0)],
+                hits: some(vec![
+                    keyed(fx("light_streak", json!({"amount": 0, "length_": 1.0, "threshold": 0.35})), "amount", pulses(&bursts, 0.0, 2.2 * k, 0.12, 0.1)),
+                    Some(whip),
+                    keyed(fx("camera_whip", json!({"y": 0, "blur_y": 0})), "y", pulses(&t.words, 0.0, 0.03 * k, 0.03, 0.14)),
+                ]),
+                finish: some(vec![
+                    keyed(fx("color_delay", json!({"delay": 0.034})), "intensity", windows(&all, 0.25, 0.45)),
+                    Some(fx("chromatic_aberration", json!({"amount": 7}))),
+                    Some(fx("film_grain", json!({"amount": 0.15}))),
+                    Some(fx("vignette", json!({"amount": 0.45}))),
+                ]),
+            }
+        }
         x => return Err(anyhow!("there is no lyric style '{x}'; available: {}", STYLES.iter().map(|s| s.id).collect::<Vec<_>>().join(", "))),
     })
 }
@@ -405,6 +493,7 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
         cmds.push(put(&tr, c));
     }
 
+    let mut echoes: Vec<Clip> = vec![];
     let tr = track(&mut cmds, TrackKind::Text, "Words");
     for (i, l) in o.lines.iter().enumerate() {
         let arabic = l.text.chars().any(crate::text::is_arabic);
@@ -416,7 +505,7 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
         let text = rows(&l.text, lk.per);
         // Long rows shrink instead of leaving the frame.
         let wide = text.lines().map(|r| r.chars().count()).max().unwrap_or(1) as f64;
-        let size = lk.text["size"].as_f64().unwrap() * o.size * (26.0 / wide).min(1.0);
+        let size = lk.text["size"].as_f64().unwrap() * o.size * (26.0 * (p.settings.width as f64 / p.settings.height as f64 * 9.0 / 16.0).min(1.0) / wide).min(1.0);
         crate::commands::merge(&mut v, &json!({
             "text": text, "size": size, "word_mode": "appear", "word_times": l.words.iter().map(|w| (fps.snap(*w) - l.start).clamp(0, dur - frame)).collect::<Vec<_>>(),
             "anim_in": {"kind": kind, "unit": unit, "duration": from_secs(d), "stagger": st, "amount": 1.0},
@@ -440,11 +529,36 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
             c.keyframes.insert(k.into(), vec![key(0, 1.0, Ease::Linear), key(dur, z.min(1.4), Ease::Linear)]);
         }
         c.motion_blur = 0.5;
+        if lk.tilt > 0.0 {
+            // Neighbouring lines lean to different sides.
+            c.transform.rotation = [-0.6, 0.9, -1.0, 0.35, 0.7][i % 5] * lk.tilt;
+        }
         let joined = i > 0 && o.lines[i - 1].end == l.start && !cuts.contains(&l.start);
         if o.style == "night_carnival" && joined {
             c.transition_in = Some(Transition { kind: "cross_dissolve".into(), duration: from_secs(0.14).min(dur), params: Default::default() });
         }
+        if lk.ghosts && i % 3 == 1 && i + 1 < o.lines.len() && o.lines[i + 1].start == l.end && !cuts.contains(&l.end) {
+            let mut g = c.clone();
+            g.id = new_id();
+            g.name = format!("{} (echo)", c.name);
+            (g.start, g.duration) = (l.end, o.lines[i + 1].end - l.end);
+            g.keyframes.clear();
+            g.transition_in = None;
+            (g.transform.scale_x, g.transform.scale_y) = (z.min(1.4), z.min(1.4));
+            g.transform.opacity = 0.42;
+            if let Content::Text { text } = &mut g.content {
+                text.color = "#b7938a".into();
+                text.glow = 0.0;
+                text.word_times.clear();
+                text.anim_in.kind = "none".into();
+            }
+            echoes.push(g);
+        }
         cmds.push(put(&tr, c));
+    }
+    if !echoes.is_empty() {
+        let tr = track(&mut cmds, TrackKind::Text, "Echoes");
+        cmds.extend(echoes.into_iter().map(|c| put(&tr, c)));
     }
 
     // The picture behind, one shot per verse, and its foreground moving a little faster.

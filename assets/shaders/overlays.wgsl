@@ -285,3 +285,22 @@ let p = (uv - 0.5) * asp(); let a = atan2(p.y, p.x) / TAU * 90.0; let f = floor(
 //# curve|Curvature|0|0.3|0.12
 //# glass|Glass shine|0|1|0.35
 let p = (uv - vec2f(0.5, 0.47)) * 2.0; let q = p * (1.0 + curve * p.yx * p.yx) / size; let r0 = 0.12; let d = length(max(abs(q) - 1.0 + r0, vec2f(0.0))) - r0; let hole = smoothstep(0.006, -0.006, d); let c0 = p / size / vec2f(1.14, 1.2) - vec2f(0.0, 0.05); let d2 = length(max(abs(c0) - 1.0 + 0.07, vec2f(0.0))) - 0.07; let case_ = smoothstep(0.006, -0.006, d2); var c = color2 * (0.5 + 0.6 * noise(vec2f(uv.x * 3.0, uv.y * 40.0))) * (1.1 - 0.6 * uv.y); var b = color * (0.72 - 0.25 * c0.y + 0.05 * noise(uv * 500.0)); b *= 1.0 - 0.75 * smoothstep(0.09, 0.0, d); let led = smoothstep(0.018, 0.012, length((c0 - vec2f(0.82, 0.93)) * vec2f(1.6, 1.0))); b = mix(b, vec3f(0.3, 1.0, 0.4), led); let bt = step(abs(c0.y - 0.93), 0.018) * step(abs(fract(c0.x * 12.0) - 0.5), 0.3) * step(abs(c0.x - 0.4), 0.25); b *= 1.0 - 0.45 * bt; c = mix(c, b, case_); let sh = glass * 0.35 * hole * smoothstep(0.45, 0.0, abs(q.x * 0.6 + q.y + 0.75)) ; let ed = hole * 0.5 * smoothstep(-0.25, 0.0, d); let al = 1.0 - hole; return vec4f(c * al + vec3f(sh), sat1(al + sh * 0.6 + ed * (1.0 - al)));
+//@ stock_storm|Storm behind the Ridge|Stock Scenes|heavy|blend=normal|clouds,night,silhouette,dark,lyrics
+//# color|Clouds|color|#8fa9ad
+//# color2|Glow|color|#f0b3c4
+//# x|Peak position|-0.8|0.8|-0.06
+//# light|Light|0|2|1
+let p = (uv - 0.5) * asp(); let t = u.time; let c = warp(p * vec2f(1.5, 2.3) + vec2f(t * 0.03, 3.0), t * 0.35); let g = exp(-length((p - vec2f(x + 0.16, -0.3)) * vec2f(1.0, 1.3)) * 3.4); let fl = 0.8 + 0.2 * noise(vec2f(t * 2.0, 1.0)); var r = color * pow(c, 2.0) * (0.16 + 1.5 * g) * smoothstep(0.35, -0.25, p.y) + color2 * pow(sat1(c * 1.25), 5.0) * g * 2.6 * fl; r *= light; let ax = abs(p.x - x); let top = -0.2 + ax * (1.05 - 0.35 * smoothstep(0.1, 0.5, ax)) + 0.13 * (fbm(vec2f(p.x * 6.0, 2.0)) - 0.5) + 0.05 * (fbm(vec2f(p.x * 26.0, 8.0)) - 0.5); let rock = smoothstep(0.0, 0.006, p.y - top) * 0.93; let rl = 0.15 + 0.11 * fbm(vec2f(p.x * 3.0, 1.0)) + 0.03 * fbm(vec2f(p.x * 22.0, 4.0)) - 0.05 * exp(-abs(p.x - x) * 4.0); let rim = smoothstep(0.016, 0.0, abs(p.y - rl)) * g * 1.6; let m = max(rock, smoothstep(0.0, 0.01, p.y - rl)); let gr = color * (0.02 + 0.07 * fbm(p * vec2f(9.0, 40.0))) * smoothstep(0.55, 0.15, p.y) * smoothstep(0.0, 0.05, p.y - rl) * light; return vec4f(r * (1.0 - m) + gr + color * rim * 0.25 * light, 1.0);
+//@ stock_red_marks|Scattered Red Marks|Stock Scenes|medium|blend=normal|shapes,drift,dark,gritty,lyrics
+//# color|Color|color|#e8102c
+//# amount|Amount|0|1|0.3
+//# size|Size|0.3|3|1
+//# speed|Speed|0|4|1
+//# clear|Clear centre|0|1|1
+let p = (uv - 0.5) * asp(); let t = u.time * speed; var v = 0.0; for (var i = 0; i < 3; i++) { let n = f32(i); let z = (5.0 + n * 3.5) / size; let q = p * z + vec2f(t * (0.16 - n * 0.13), n * 7.3 + t * 0.07 * (n - 1.0)); let id = floor(q); for (var oy = -1; oy < 2; oy++) { for (var ox = -1; ox < 2; ox++) { let c = id + vec2f(f32(ox), f32(oy)); let r = h22(c + n * 31.0); let r2 = h22(c * 1.7 + 9.0 + n * 13.0); if (r2.x < amount * 0.62) { var e = rot((r.y - 0.5) * 0.9) * (q - c - 0.25 - r * 0.5); e.y *= 0.55; let l = length(e); let a = atan2(e.y, e.x); var d = abs(l - 0.2 - 0.06 * r.x) - 0.035 - 0.03 * sin(a + r.x * TAU); if (r.y > 0.45) { d = l - 0.05 - 0.13 * r.x; } if (r2.y > 0.6) { d = max(d, sin(a * 1.5 + r.y * 9.0) * 0.2); } let wear = smoothstep(0.25, 0.5, noise(q * 7.0 + r * 50.0)); let on = step(0.16, noise(vec2f(t * 1.8 + r.x * 40.0, c.y))); v = max(v, smoothstep(0.05, -0.02, d) * (0.35 + 0.65 * wear) * on * (1.0 - n * 0.22)); } } } } v *= mix(1.0, smoothstep(0.14, 0.42, length(p * vec2f(0.72, 1.1))), clear); return vec4f(color * v + 0.008, 1.0);
+//@ stock_curtain|Flowing Light Curtain|Stock Scenes|medium|blend=normal|teal,aurora,stretch,abstract,lyrics
+//# color|Color|color|#4fa3a6
+//# color2|Accent|color|#4338c9
+//# speed|Speed|0|4|1
+//# contrast|Contrast|0.5|4|2
+let p = (uv - 0.5) * asp(); let t = u.time * speed; let w = p.x * 3.2 + 0.9 * noise(vec2f(p.y * 1.1 + t * 0.25, t * 0.3)) + 0.5 * noise(vec2f(p.x * 2.0, p.y * 0.8 - t * 0.4)); let a = fbm(vec2f(w, p.y * 0.35 + t * 0.15)); let b = fbm(vec2f(w * 2.3 + 7.0, p.y * 0.25 - t * 0.1)); let e = pow(sat1(1.0 - abs(a - 0.5) * 5.0), 3.0); let v = pow(sat1(a * 1.5 - 0.2), contrast) * 0.8 + e * 0.7; return vec4f(color * v * (0.35 + b) + color2 * pow(b, 3.0) * 1.1 * sat1(v + 0.15), 1.0);

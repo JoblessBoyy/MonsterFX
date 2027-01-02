@@ -171,6 +171,14 @@ impl Build {
         c.transform.opacity = op;
         self.put(TrackKind::Overlay, c);
     }
+    /// A finished lyric video with sample words; its text, timing and style can be changed in Typography.
+    fn lyrics(&mut self, style: &str) {
+        use crate::lyrics as ly;
+        let mut l = ly::parse("SAY IT\nLOUD AND / CLEAR\n\nهذا الليل / طويل\nوالكلمة / أقوى\n\nكل سطر / له وقته\nWRITE YOUR / OWN SONG");
+        ly::spread(&mut l, from_secs(0.3), from_secs(9.0), &[]).expect("sample lyrics");
+        let plan = ly::plan(&self.p, &ly::LyricEdit { style: style.into(), lines: l, size: 1.15, ..Default::default() }).expect("lyric style");
+        self.p = crate::commands::apply_all(&self.p, None, plan.commands).expect("lyric style").0;
+    }
     /// Adjustment layer over the whole edit using a built-in stack.
     fn grade(&mut self, id: &str) {
         let mut c = Clip::new(Content::Adjustment, "Look", 0, self.at);
@@ -295,6 +303,16 @@ fn all() -> &'static [Tpl] {
                 b.text("animated_subtitles", "Tell the story\nfast احكِ القصة", 0.3, 5.0, 0.22, None);
                 b.grade("teal___orange");
             }),
+            t("lyrics_night_carnival", "Night Carnival Lyrics", "Lyric videos", "Hand-drawn words over a dark carnival, with old film and a slow zoom", 1920, 1080, |b| b.lyrics("night_carnival")),
+            t("lyrics_night_carnival_tall", "Night Carnival Lyrics, vertical", "Lyric videos", "Hand-drawn words over a dark carnival, with old film and a slow zoom", 1080, 1920, |b| b.lyrics("night_carnival")),
+            t("lyrics_dark_streaks", "Dark Streaks Lyrics", "Lyric videos", "Words stack up in bursts of light on black", 1920, 1080, |b| b.lyrics("dark_streaks")),
+            t("lyrics_dark_streaks_tall", "Dark Streaks Lyrics, vertical", "Lyric videos", "Words stack up in bursts of light on black", 1080, 1920, |b| b.lyrics("dark_streaks")),
+            t("lyrics_red_flash", "Red Flash Lyrics", "Lyric videos", "Glowing words, red shapes and negative flashes", 1920, 1080, |b| b.lyrics("red_flash")),
+            t("lyrics_red_flash_tall", "Red Flash Lyrics, vertical", "Lyric videos", "Glowing words, red shapes and negative flashes", 1080, 1920, |b| b.lyrics("red_flash")),
+            t("lyrics_collage_monitor", "Collage Monitor Lyrics", "Lyric videos", "Outlined words on storybook scenes in an old screen", 1920, 1080, |b| b.lyrics("collage_monitor")),
+            t("lyrics_collage_monitor_tall", "Collage Monitor Lyrics, vertical", "Lyric videos", "Outlined words on storybook scenes in an old screen", 1080, 1920, |b| b.lyrics("collage_monitor")),
+            t("lyrics_color_whip", "Color Whip Lyrics", "Lyric videos", "Colors arrive one after another while lines whip up and down", 1920, 1080, |b| b.lyrics("color_whip")),
+            t("lyrics_color_whip_tall", "Color Whip Lyrics, vertical", "Lyric videos", "Colors arrive one after another while lines whip up and down", 1080, 1920, |b| b.lyrics("color_whip")),
         ]
     })
 }
@@ -306,6 +324,11 @@ pub fn template(id: &str) -> Result<Project> {
     let mut b = Build { p: Project::new(t.info.name, Settings { width: t.info.width, height: t.info.height, ..Default::default() }), at: 0, n: 0, hue: 0.7 };
     b.p.tracks.clear();
     (t.make)(&mut b);
+    if b.p.lyrics.is_some() {
+        // The layer order is part of the style.
+        b.track(TrackKind::Audio);
+        return Ok(b.p);
+    }
     if !b.p.tracks.iter().any(|t| t.kind == TrackKind::Video) {
         b.track(TrackKind::Video);
         let v = b.p.tracks.remove(0);
@@ -352,7 +375,7 @@ mod tests {
                 assert_eq!(p, e.params, "{} {}", s.name, e.effect);
             }
         }
-        let need = ["Cinematic", "Music Videos", "Arabic Rap", "Gaming", "Sports", "Social Media", "Travel", "Documentary", "Horror", "Commercial", "Typography", "Short-form videos"];
+        let need = ["Cinematic", "Music Videos", "Arabic Rap", "Gaming", "Sports", "Social Media", "Travel", "Documentary", "Horror", "Commercial", "Typography", "Short-form videos", "Lyric videos"];
         let have = templates();
         assert!(need.iter().all(|n| have.iter().any(|t| &t.category == n)));
         for f in text_presets() {

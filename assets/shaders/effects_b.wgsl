@@ -417,3 +417,17 @@ let c = s(uv); let l = 0.5 + 0.5 * cos(uv.y / (rpx().y * gap) * TAU); return vec
 //# decay|Decay|0.05|2|0.3
 //# interval|Repeat every (0 = once)|0|4|0
 var t = u.time; if (interval > 0.01) { t = fract(t / interval) * interval; } return disc(uv, amount * exp(-t / decay * 3.2));
+//@ color_delay|Color Delay|Glitch|heavy|taps=2,dt=delay|rgb,time,ghost,trail,lyrics
+//# delay|Delay|0.005|0.3|0.034
+//# order|First color|choice:Red,Green,Blue,Red then blue|0
+//! Long trails|delay=0.1
+//! Cool|order=2
+let a = s(uv); let b = tap(0, uv); let c = tap(1, uv); var r = vec3f(a.r, b.g, c.b); if (order > 0.5 && order < 1.5) { r = vec3f(c.r, a.g, b.b); } else if (order > 1.5 && order < 2.5) { r = vec3f(c.r, b.g, a.b); } else if (order > 2.5) { r = vec3f(a.r, c.g, b.b); } return vec4f(r, max(a.a, max(b.a, c.a)));
+//@ camera_whip|Camera Whip|Motion|medium|geo|pan,tile,blur,snap,lyrics
+//# x|Move X|-3|3|0
+//# y|Move Y|-3|3|0.12
+//# blur|Blur X|0|2|0
+//# blur_y|Blur Y|0|2|0.25
+//! Fast up|y=-0.4,blur_y=0.8
+//! Fast sideways|x=0.4,blur=0.8,y=0,blur_y=0
+let q = uv - vec2f(x, y) * k; let d = vec2f(blur, blur_y) * k; if (abs(d.x) + abs(d.y) < 0.0005) { return s(select(fract(q), q, abs(x) + abs(y) < 0.00001)); } var c = vec4f(0.0); var w = 0.0; let j = h21(uv * u.res) - 0.5; for (var i = 0; i < 40; i++) { let e = (f32(i) + 0.5 + j) / 40.0 - 0.5; let g = 1.0 - abs(e) * 1.3; c += s(fract(q + d * e)) * g; w += g; } return c / w;

@@ -615,3 +615,34 @@ fn lyric_styles_build_and_rebuild() {
     assert!(plan(&base, &none).is_err());
     assert!(mfx_core::lyrics::with_times(&mut mfx_core::lyrics::parse("two words"), &[0], TPS).is_err());
 }
+
+#[test]
+fn colour_delay_shows_red_first() {
+    let mut r = renderer();
+    let mut base = small(160, 90, 30);
+    let mut c = solid("#ffffff", 0.0, 2.0);
+    c.keyframes.insert("opacity".into(), vec![mfx_core::ease::Key { t: 0, v: 0.0, ease: Ease::Hold }, mfx_core::ease::Key { t: TPS, v: 1.0, ease: Ease::Linear }]);
+    base = add(&base, c);
+    let mut a = Clip::new(Content::Adjustment, "a", 0, TPS * 2);
+    a.effects.push(Effect { id: "e".into(), effect: "color_delay".into(), enabled: true, intensity: 1.0, params: [("delay".to_string(), Param::Num(0.1))].into(), keyframes: Default::default() });
+    let mut p = base;
+    let mut tr = Track::new(TrackKind::Adjustment, "A");
+    tr.clips.push(a);
+    p.tracks.insert(0, tr);
+    let mut at = |s: f64| { let v = px(&r.frame(&p, from_secs(s), Opts { w: 160, h: 90, ..Default::default() }).unwrap(), 0.5, 0.5); [v[0] > 128, v[1] > 128, v[2] > 128] };
+    assert_eq!([at(0.9), at(1.05), at(1.15), at(1.3)], [[false; 3], [true, false, false], [true, true, false], [true; 3]]);
+}
+
+#[test]
+fn lyric_templates_keep_their_lyrics() {
+    let l: Vec<_> = mfx_core::presets::templates().into_iter().filter(|t| t.category == "Lyric videos").collect();
+    assert_eq!(l.len(), 2 * mfx_core::lyrics::STYLES.len());
+    for t in l {
+        let p = mfx_core::presets::template(t.id).unwrap();
+        let ly = p.lyrics.as_ref().unwrap();
+        assert!(t.id.contains(&ly.style));
+        // Updating the template's words replaces its layers and adds nothing twice.
+        let plan = mfx_core::lyrics::plan(&p, ly).unwrap();
+        assert_eq!(apply_all(&p, None, plan.commands).unwrap().0.tracks.len(), p.tracks.len());
+    }
+}

@@ -1,5 +1,15 @@
 # Release notes
 
+## 1.3.0
+
+Lyric video templates.
+
+- **Templates, Lyric videos**: ten ready lyric videos, one wide and one vertical for each style. They open with sample words in Typography, Lyric video: replace the words, give them their times and update the whole video.
+- New lyric style **Color Whip**: words light up red, yellow, then white; tilted lines whip up and down with a bounce; bursts of light; faded echoes of the line before.
+- New effects: Color Delay (red, green and blue arrive one after another) and Camera Whip (the picture is thrown and blurred in any direction).
+- New stock scenes: Storm behind the Ridge, Scattered Red Marks and Flowing Light Curtain.
+- Long words fit inside vertical videos.
+
 ## 1.2.0
 
 Lyric videos.

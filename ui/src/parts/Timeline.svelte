@@ -49,9 +49,9 @@
     const a = atX === undefined ? Math.min(Math.max(X(S.t) - sx, 0), vw - HEAD) : atX - sc.getBoundingClientRect().left - HEAD
     const s = (sc.scrollLeft + a) / px
     S.zoom = st.clamp(z, 0.5, 2000)
-    requestAnimationFrame(() => { sc.scrollLeft = s * S.zoom - a })
+    requestAnimationFrame(() => { if (sc) sc.scrollLeft = s * S.zoom - a })
   }
-  const fitAll = () => { if (S.duration) { S.zoom = st.clamp((vw - HEAD - 40) / secs(S.duration), 0.5, 2000); sc.scrollLeft = 0 } }
+  const fitAll = () => { if (S.duration && sc) { S.zoom = st.clamp((vw - HEAD - 40) / secs(S.duration), 0.5, 2000); sc.scrollLeft = 0 } }
   $effect(() => { addEventListener('fit-timeline', fitAll); return () => removeEventListener('fit-timeline', fitAll) })
   let fitted = ''
   $effect(() => { const id = S.project?.id; if (id && id !== fitted && S.duration && vw > 300) { fitted = id; requestAnimationFrame(fitAll) } })

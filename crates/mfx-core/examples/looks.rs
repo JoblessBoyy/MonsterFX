@@ -1,6 +1,7 @@
 //! Contact sheets for checking looks by eye.
 //!   cargo run -p mfx-core --example looks -- <folder> overlay stock_eye,film_gate
-//!   cargo run -p mfx-core --example looks -- <folder> style night_carnival
+//!   cargo run -p mfx-core --example looks -- <folder> style night_carnival [start step]
+//!   cargo run -p mfx-core --example looks -- <folder> template lyrics_color_whip
 use mfx_core::commands::apply_all;
 use mfx_core::fx::Kind;
 use mfx_core::lyrics;
@@ -33,8 +34,17 @@ fn main() -> anyhow::Result<()> {
             lyrics::spread(&mut l, from_secs(0.3), from_secs(7.5), &[])?;
             let plan = lyrics::plan(&base, &lyrics::LyricEdit { style: id.into(), lines: l, ..Default::default() })?;
             let (p, _) = apply_all(&base, None, plan.commands)?;
+            // Optional: start and seconds between pictures, to follow a movement.
+            let num = |i: usize, d: f64| a.get(i).and_then(|x| x.parse().ok()).unwrap_or(d);
+            let (from, step) = (num(3, 0.1), num(4, 0.25));
             for i in 0..30 {
-                v.push(r.frame(&p, from_secs(0.1 + i as f64 * 0.25), Opts { w: 400, h: 226, ..Default::default() })?);
+                v.push(r.frame(&p, from_secs(from + i as f64 * step), Opts { w: 400, h: 226, ..Default::default() })?);
+            }
+        } else if a[1] == "template" {
+            let p = mfx_core::presets::template(id)?;
+            let (w, h) = if p.settings.width > p.settings.height { (400, 226) } else { (226, 400) };
+            for i in 0..10 {
+                v.push(r.frame(&p, from_secs(0.55 + i as f64 * 0.95), Opts { w, h, ..Default::default() })?);
             }
         } else {
             let k = match a[1].as_str() { "effect" => Kind::Effect, "transition" => Kind::Transition, _ => Kind::Overlay };

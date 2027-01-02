@@ -6,7 +6,8 @@
   import Icon from './Icon.svelte'
   let { limit = 99, small = false }: { limit?: number; small?: boolean } = $props()
   const mine = $derived(S.presets.filter((p) => p.kind === 'template'))
-  const use = (id: string, name: string) => st.create(name, {}, id)
+  // Lyric templates open where their words, timing and style are changed.
+  const use = async (id: string, name: string) => { await st.create(name, {}, id); if (S.project?.lyrics && S.project.name === name) S.ws = 'typography' }
 </script>
 <div class="grid" class:small>
   {#each (S.boot.templates as any[]).slice(0, limit) as t (t.id)}
