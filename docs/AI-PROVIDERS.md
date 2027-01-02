@@ -43,4 +43,4 @@ The model never edits directly. It can only call a fixed set of tools, each with
 - Keys are stored in Windows Credential Manager. They are never written to projects, logs or diagnostics, are not sent back to the interface, and go only to the address they were saved for. Redirects to another host are not followed with a key.
 - **Remove** deletes the stored key. Also revoke it at the provider if you no longer need it.
 - An address without HTTPS is refused unless it is on your computer or local network, or you allow it for that connection.
-- A message sends your text, a summary of the timeline and the tool results the model asks for. Clip and file names can be hidden, and still frames blocked, under **AI privacy**. Media files are never uploaded.
+- A message sends your text, a summary of the timeline and the tool results the model asks for. Clip and file names can be hidden, and still frames blocked, under **AI privacy**. Media files are never uploaded. When frames are allowed, Monster AI can also look at a small sheet of stills (at most 20) from a file in the project, such as a reference video.

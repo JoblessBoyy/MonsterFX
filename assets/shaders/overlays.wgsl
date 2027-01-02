@@ -204,3 +204,84 @@ let d = dot((uv - 0.5) * asp(), dirv(24.0)) / 1.9 + 0.5; let t = u.time / durati
 //# color|Color|color|#08060f
 //# duration|Duration|0.3|4|1.4
 let t = u.time / duration; let n = warp(uv * asp() * 1.8, 1.0); let a = smoothstep(0.02, -0.02, n - t * 2.2) * smoothstep(-0.02, 0.02, n - (t * 2.2 - 1.2)); return pre(color, a);
+//@ film_gate|Old Film Gate|Film Borders|light|blend=normal|rounded,8mm,projector,lyrics
+//# size|Border|0|0.2|0.03
+//# round_|Corner size|0|0.3|0.05
+//# soft|Softness|0.001|0.05|0.008
+//# wobble|Movement|0|1|0.4
+//# color|Color|color|#050505
+let f = floor(u.time * 12.0); let j = (h22(vec2f(f, 4.0)) - 0.5) * wobble * 0.004; let p = (uv - 0.5 + j) * asp(); let h = asp() * 0.5 - size - round_; let q = abs(p) - h; let d = length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - round_ + (noise(p * 60.0 + f) - 0.5) * 0.004 * wobble; return pre(color, smoothstep(-soft, soft, d));
+//@ film_hairlines|Hairline Scratches|Film Burns|light|blend=screen|vertical,lines,specks,old
+//# amount|Lines|0|1|0.5
+//# specks|Specks|0|1|0.5
+//# bright|Brightness|0|1|0.35
+let f = floor(u.time * 14.0); var m = 0.0; for (var i = 0; i < 7; i++) { let n = f32(i); let r = h22(vec2f(n * 3.1, floor(f / (3.0 + n)))); let x = r.x + sin(f * 0.3 + n) * 0.001; m += step(1.0 - amount, h11(n * 5.3 + floor(f / (2.0 + n)))) * smoothstep(rpx().x * 1.3, 0.0, abs(uv.x - x)) * (0.3 + 0.7 * noise(vec2f(uv.y * 9.0, n + f))); } for (var i = 0; i < 12; i++) { let r = h22(vec2f(f32(i) + 40.0, f)); m += step(1.0 - specks, h11(f32(i) * 3.0 + f)) * smoothstep(0.0022, 0.0006, length((uv - r) * asp())) * 2.5; } return pre(vec3f(0.9, 0.97, 1.0), sat1(m * bright));
+//@ electric_line|Electric Line|Energy Effects|light|blend=add|underline,laser,title
+//# y|Height|0|1|0.62
+//# width|Width|0|1|0.45
+//# rough|Roughness|0|1|0.4
+//# grow|Grow in (seconds)|0|3|0.3
+//# color|Color|color|#d8f6ff
+let w = width * 0.5 * smoothstep(0.0, max(grow, 0.001), u.time); let x = abs(uv.x - 0.5); let n = (noise(vec2f(uv.x * 90.0, floor(u.time * 20.0))) - 0.5) * rough * 0.008; let d = abs(uv.y - y + n); let e = smoothstep(w, w * 0.85, x); let l = (smoothstep(0.0022, 0.0004, d) + 0.35 * exp(-d * 130.0)) * e; return pre(color, sat1(l));
+//@ stock_carnival|Carnival Tent at Night|Stock Scenes|medium|blend=normal|circus,tent,horror,dark,lyrics
+//# color|Light stripes|color|#9fc3cf
+//# color2|Sky|color|#14181c
+//# light|Light|0|2|0.8
+//# decay|Worn look|0|1|0.6
+//# x|Position|-0.5|0.5|0.1
+let p = (uv - vec2f(0.5 + x, 0.5)) * asp(); let t = u.time; var c = color2 * (0.5 + 1.1 * fbm(p * 2.2 + vec2f(t * 0.03, 3.0))) * (1.0 - 0.5 * uv.y);
+let hills = smoothstep(0.0, 0.02, uv.y - 0.5 - 0.14 * fbm(vec2f(uv.x * 7.0, 2.0)) + 0.06); c = mix(c, color2 * 0.25, hills);
+let worn = mix(1.0, 0.35 + 0.95 * fbm(p * 14.0), decay); let ry = (p.y + 0.27) / 0.3; let hw = 0.028 + 0.40 * pow(sat1(ry), 1.55); let a = p.x / max(hw, 0.001); let roof = step(0.0, ry) * step(ry, 1.0) * smoothstep(1.0, 0.985, abs(a));
+let st = smoothstep(-0.08, 0.08, sin(asin(clamp(a, -1.0, 1.0)) * 9.0 + 0.6)); let shade = (1.0 - 0.65 * abs(a + 0.15)) * (0.55 + 0.6 * ry); c = mix(c, mix(color2 * 0.5, color, st) * shade * worn * light, roof);
+let sc = abs(fract(p.x * 13.0) - 0.5); let val = step(1.0, ry) * step(p.y, 0.055 + 0.025 * (1.0 - 2.0 * sc)) * step(abs(p.x), 0.435); c = mix(c, color2 * 0.45, val);
+let wy = (p.y - 0.055) / 0.27; let wall = step(0.0, wy) * step(wy, 1.0) * step(abs(p.x), 0.40) * (1.0 - val); let door = smoothstep(0.0, 0.02, abs(p.x - 0.01) - 0.085 * sqrt(sat1(wy + 0.05))); let fold_ = 0.5 + 0.5 * sin(p.x * 46.0 + sin(p.y * 9.0) * 0.6); let ws = smoothstep(-0.1, 0.1, sin(p.x * 31.0 + 1.1)); let vines = smoothstep(0.50, 0.58, fbm(p * vec2f(20.0, 13.0) + 5.0) + 0.16 * wy); c = mix(c, mix(color2 * 0.4, color * 0.75, ws) * (0.35 + 0.65 * fold_) * (1.0 - 0.75 * wy) * worn * light * door * (1.0 - vines * 0.85 * decay), wall);
+let bx = (p.x + 0.0) * 1.0; let ball = smoothstep(0.016, 0.012, length(p - vec2f(0.0, -0.285))); let cap = step(abs(bx), 0.045) * step(-0.285, p.y) * step(p.y, -0.262); c = mix(c, color * 0.35 * light, max(ball, cap)); let pole = smoothstep(0.0035, 0.002, abs(p.x)) * step(-0.38, p.y) * step(p.y, -0.285); let fl = step(0.0, p.x) * step(p.x, 0.07) * step(abs(p.y + 0.36 + 0.006 * sin(p.x * 70.0 - t * 5.0)), 0.016 * (1.0 - p.x / 0.075)); c = mix(c, color * 0.3 * light, max(pole, fl));
+let fog = fbm(vec2f(p.x * 2.5 - t * 0.05, p.y * 5.0)) * smoothstep(0.1, 0.5, p.y); c = mix(c, color2 * 1.2, fog * 0.7); return vec4f(c * smoothstep(1.15, 0.25, length(p)), 1.0);
+//@ stock_branches|Blurred Branches|Stock Scenes|light|blend=normal|foreground,leaves,depth,shadow,lyrics
+//# side|Side|choice:Left,Right,Both|0
+//# amount|Amount|0|1|0.6
+//# blur|Blur|0.002|0.1|0.03
+//# color|Color|color|#030506
+//# edge|Edge light|color|#2b6f8c
+var q = uv; if (side > 0.5 && side < 1.5) { q.x = 1.0 - q.x; } if (side > 1.5) { q.x = 0.5 - abs(q.x - 0.5); } let p = q * asp(); let t = u.time; var d = 10.0; for (var i = 0; i < 4; i++) { let n = f32(i); let bx = 0.05 + n * 0.11 * amount + 0.05 * sin(p.y * 3.0 + n * 1.7) + 0.006 * sin(t * 0.8 + n); d = min(d, abs(p.x - bx - (0.5 - p.y) * 0.12 * (n - 1.0)) - 0.006); for (var j = 0; j < 7; j++) { let r = h22(vec2f(n * 7.0, f32(j) + 2.0)); let c = vec2f(bx + (r.x - 0.5) * 0.22, (f32(j) + r.y) / 7.0) + vec2f(sin(t * 0.7 + r.x * 9.0), cos(t * 0.6 + r.y * 9.0)) * 0.005; let v = rot(r.y * TAU) * (p - c); let a = atan2(v.y, v.x); d = min(d, length(v) - (0.03 + 0.03 * r.x) * (0.7 + 0.3 * cos(a * 5.0))); } } let m = smoothstep(blur, -blur * 0.6, d) * smoothstep(0.55 * amount + 0.15, 0.1, q.x); let e = smoothstep(blur * 2.5, 0.0, d) * (1.0 - m) * smoothstep(0.35, 0.0, q.x) * 0.35; return vec4f(color * m + edge * e, sat1(m + e * 0.5));
+//@ stock_eye|Staring Eye|Stock Scenes|medium|blend=normal|face,horror,black and white,lyrics
+//# color|Light|color|#f4f4ec
+//# iris|Iris size|0.05|0.3|0.16
+//# open|Open|0|1|0.75
+//# look|Look sideways|-1|1|0
+//# blink|Blinking|0|1|0.6
+let p = (uv - vec2f(0.5, 0.5)) * asp(); let t = u.time; let bl = 1.0 - blink * smoothstep(0.9, 1.0, sin(t * 1.9) * sin(t * 0.73 + 1.0)); let h = 0.2 * open * bl; let x = p.x / 0.5; let up = -h * pow(sat1(1.0 - x * x), 0.8) * (1.0 + 0.2 * x); let lo = h * 0.72 * pow(sat1(1.0 - x * x), 1.1); let inn = smoothstep(-0.004, 0.006, min(p.y - up, lo - p.y)) * step(abs(x), 1.0);
+let c = vec2f(look * 0.14 + (noise(vec2f(t * 1.3, 2.0)) - 0.5) * 0.03, -0.015); let v = p - c; let r = length(v); let a = atan2(v.y, v.x); let ir = smoothstep(iris, iris - 0.012, r); let fib = 0.16 + 0.4 * noise(vec2f(a * 14.0, r * 18.0)) * smoothstep(iris * 0.4, iris * 0.9, r); let pu = smoothstep(iris * 0.42, iris * 0.38, r); let ball = (1.0 - 0.8 * smoothstep(0.1, 0.48, abs(p.x))) * (0.55 + 0.9 * smoothstep(up, up + 0.13, p.y)) * (0.9 - 0.35 * smoothstep(0.6, 0.7, noise(vec2f(atan2(p.y, p.x) * 30.0, r * 6.0)))); var l = mix(ball, fib, ir) * (1.0 - pu); l += smoothstep(0.024, 0.014, length(v - vec2f(0.05, -0.055))) + 0.5 * smoothstep(0.03, 0.0, length(v - vec2f(-0.04, 0.07))); let skin = (0.16 + 0.2 * fbm(p * 26.0)) * exp(-abs(length(p * vec2f(0.8, 1.7)) - 0.34) * 7.0); let lash = smoothstep(0.55, 0.75, noise(vec2f(p.x * 60.0 + p.y * 26.0 * sign(p.x), 4.0))) * smoothstep(0.09, 0.0, up - p.y) * step(p.y, up); return vec4f(color * sat1(mix(skin * (1.0 - lash), l, inn)), 1.0);
+//@ stock_red_shapes|Red Shapes in the Dark|Stock Scenes|medium|blend=normal|rage,blur,street,gritty,lyrics
+//# color|Color|color|#e00808
+//# speed|Speed|0|4|1
+//# blur|Blur|0.01|0.3|0.08
+//# lines|Lines|0|1|0.5
+let p = (uv - 0.5) * asp(); let t = u.time * speed; var m = 0.0; for (var i = 0; i < 5; i++) { let n = f32(i); let c = vec2f(sin(t * 0.5 + n * 2.1) * 0.75, cos(t * 0.37 + n * 1.7) * 0.4); let q = rot(n * 1.3 + t * 0.15) * (p - c); let s0 = vec2f(0.10 + 0.13 * h11(n + 2.0), 0.05 + 0.16 * h11(n + 7.0)); let d = length(max(abs(q) - s0, vec2f(0.0))); m = max(m, smoothstep(blur * (0.4 + h11(n + 11.0)), 0.0, d) * (0.35 + 0.65 * fbm(q * 7.0 + n))); } var l = 0.0; for (var i = 0; i < 6; i++) { let n = f32(i); let a = h11(n + 20.0) * PI; let d = abs(dot(p, vec2f(sin(a), cos(a))) - (h11(n + 30.0) - 0.5) + 0.02 * sin(t * 0.4 + n)); l += smoothstep(0.004, 0.0008, d) * noise(vec2f(p.x * 5.0 + t, n)) * step(0.4, h11(n + floor(t * 1.5))); } let g = 0.75 + 0.5 * h21(uv * u.res + u.frame); return vec4f(sat3(color * (m * 1.25 + l * lines * 0.8) * g), 1.0);
+//@ stock_halftone|Drifting Halftone Wall|Stock Scenes|medium|blend=normal|dots,mosaic,texture,dark,lyrics
+//# color|Dots|color|#8f8a84
+//# color2|Background|color|#0b0b0c
+//# size|Dot size|2|40|10
+//# speed|Speed|0|3|0.6
+//# amount|Amount|0|1|0.55
+let px = rpx() * size; let id = floor(uv / px); let q = (id + 0.5) * px; let p = (q - 0.5) * asp(); let n = warp(p * 1.3, u.time * speed * 1.6); let v = smoothstep(0.5, 0.95, n + (amount - 0.5) * 0.7); let f = (fract(uv / px) - 0.5); let r = length(f); let d = smoothstep(0.02, -0.1, r - sqrt(v) * 0.55); let g = 0.85 + 0.3 * h21(uv * u.res + u.frame); return vec4f(mix(color2, color, d * v) * g, 1.0);
+//@ stock_meadow|Storybook Meadow|Stock Scenes|medium|blend=normal|flowers,collage,sky,rainbow,lyrics
+//# color|Sky|color|#3f7fe0
+//# color2|Grass|color|#2f8f2f
+//# flowers|Flowers|0|1|0.7
+//# speed|Speed|0|3|0.6
+let p = uv * asp(); let t = u.time * speed; let hz = 0.52 + 0.05 * sin(p.x * 3.0 + 0.5); var c = mix(color, vec3f(0.85, 0.94, 1.0), sat1(uv.y / hz) * 0.8); let cl = smoothstep(0.48, 0.72, fbm(vec2f(p.x * 2.6 + t * 0.12, p.y * 5.0))); c = mix(c, vec3f(1.0), cl * 0.9); let rb = length(p - vec2f(asp().x * 0.55, 0.72)) - 0.46; if (rb > 0.0 && rb < 0.09) { c = mix(c, hsv(vec3f(0.8 - rb / 0.09 * 0.8, 0.75, 1.0)), 0.5 * smoothstep(0.0, 0.01, rb) * smoothstep(0.09, 0.08, rb)); } let tree = smoothstep(0.0, 0.006, uv.y - hz + 0.10 * fbm(vec2f(p.x * 11.0, 1.0))); c = mix(c, color2 * 0.35 * (0.7 + 0.8 * fbm(p * 30.0)), tree); let gr = smoothstep(0.0, 0.004, uv.y - hz); let dep = sat1((uv.y - hz) / (1.0 - hz)); c = mix(c, color2 * (0.65 + 0.6 * noise(vec2f(p.x * 130.0, p.y * 22.0)) + 0.35 * (1.0 - dep)), gr); for (var i = 0; i < 34; i++) { let n = f32(i); let r = h22(vec2f(n, 3.0)); let z = f32(i) / 33.0; let o0 = vec2f(r.x * asp().x + 0.006 * sin(t * 2.0 + n) * z, hz + 0.05 + z * 0.43 * (1.0 - 0.1 * r.y)); let v = p - o0; let R = 0.008 + 0.034 * z; let a = atan2(v.y, v.x) + n; let pt = smoothstep(R, R * 0.8, length(v) / (0.65 + 0.35 * abs(cos(a * 2.5)))) * step(1.0 - flowers, h11(n + 50.0)); c = mix(c, hsv(vec3f(h11(n * 1.7) * 0.25 + 0.85, 0.75 * step(0.25, r.y), 1.0)), pt); c = mix(c, vec3f(1.0, 0.8, 0.1), pt * smoothstep(R * 0.35, R * 0.28, length(v))); } return vec4f(c, 1.0);
+//@ stock_speed_lines|Speed Lines|Stock Scenes|light|blend=normal|manga,action,focus,burst
+//# color|Lines|color|#111111
+//# color2|Background|color|#f5f5f0
+//# amount|Amount|0|1|0.55
+//# clear_|Clear centre|0|1|0.4
+//# speed|Changes per second|0|30|12
+let p = (uv - 0.5) * asp(); let a = atan2(p.y, p.x) / TAU * 90.0; let f = floor(u.time * speed); let n = h11(floor(a) + f * 7.0 + 100.0); let w = abs(fract(a) - 0.5) * 2.0; let r = length(p); let on = step(1.0 - amount, n) * smoothstep(clear_ * 0.8 + n * 0.2, clear_ * 0.8 + n * 0.2 + 0.3, r + 0.1) ; return vec4f(mix(color2, color, smoothstep(0.0, 0.25, on - w * 0.95)), 1.0);
+//@ stock_monitor|Old Monitor Frame|Stock Frames|light|blend=normal|computer,screen,90s,desk,collage
+//# color|Case|color|#c9c2b0
+//# color2|Room|color|#3a2420
+//# size|Screen size|0.4|0.95|0.78
+//# curve|Curvature|0|0.3|0.12
+//# glass|Glass shine|0|1|0.35
+let p = (uv - vec2f(0.5, 0.47)) * 2.0; let q = p * (1.0 + curve * p.yx * p.yx) / size; let r0 = 0.12; let d = length(max(abs(q) - 1.0 + r0, vec2f(0.0))) - r0; let hole = smoothstep(0.006, -0.006, d); let c0 = p / size / vec2f(1.14, 1.2) - vec2f(0.0, 0.05); let d2 = length(max(abs(c0) - 1.0 + 0.07, vec2f(0.0))) - 0.07; let case_ = smoothstep(0.006, -0.006, d2); var c = color2 * (0.5 + 0.6 * noise(vec2f(uv.x * 3.0, uv.y * 40.0))) * (1.1 - 0.6 * uv.y); var b = color * (0.72 - 0.25 * c0.y + 0.05 * noise(uv * 500.0)); b *= 1.0 - 0.75 * smoothstep(0.09, 0.0, d); let led = smoothstep(0.018, 0.012, length((c0 - vec2f(0.82, 0.93)) * vec2f(1.6, 1.0))); b = mix(b, vec3f(0.3, 1.0, 0.4), led); let bt = step(abs(c0.y - 0.93), 0.018) * step(abs(fract(c0.x * 12.0) - 0.5), 0.3) * step(abs(c0.x - 0.4), 0.25); b *= 1.0 - 0.45 * bt; c = mix(c, b, case_); let sh = glass * 0.35 * hole * smoothstep(0.45, 0.0, abs(q.x * 0.6 + q.y + 0.75)) ; let ed = hole * 0.5 * smoothstep(-0.25, 0.0, d); let al = 1.0 - hole; return vec4f(c * al + vec3f(sh), sat1(al + sh * 0.6 + ed * (1.0 - al)));

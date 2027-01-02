@@ -293,7 +293,7 @@ let c = s(uv); let x = un(c); let y = luma(x); let m = smoothstep(0.0, 1.0, y - 
 //# light|Lightness|-1|1|0
 let c = s(uv); let x = sat3(un(c)); var h = to_hsv(x); let t = to_hsv(target_); let m = (1.0 - smoothstep(range * 0.7, range * 1.3, abs(fract(h.x - t.x + 0.5) - 0.5))) * smoothstep(0.08, 0.25, h.y); h.x = fract(h.x + hue / 360.0 + 1.0); h.y = sat1(h.y * (1.0 + sat)); h.z = sat1(h.z * (1.0 + light)); return pre(mix(x, hsv(h), m), c.a);
 //@ film_emulation|Film Emulation|Color|light||stock,cinematic,look
-//# stock|Stock|choice:Warm print,Cool tungsten,Bleach bypass,Mono silver,Pastel negative,Night blue|0
+//# stock|Film stock|choice:Warm print,Cool tungsten,Bleach bypass,Mono silver,Pastel negative,Night blue|0
 //# amount|Amount|0|1|0.8
 //# fade|Fade|0|0.3|0.04
 let c = s(uv); let x = sat3(un(c)); let y = luma(x); var r = x; let m = i32(stock); let sc = x * x * (3.0 - 2.0 * x); if (m == 0) { r = mix(x, sc, 0.6) * vec3f(1.07, 1.0, 0.88); } else if (m == 1) { r = mix(x, sc, 0.5) * vec3f(0.9, 1.0, 1.13); r += vec3f(-0.01, 0.01, 0.035) * (1.0 - y); } else if (m == 2) { r = mix(vec3f(y), x, 0.45); r = blendc(3, r, vec3f(y)); } else if (m == 3) { let g = dot(x, vec3f(0.36, 0.52, 0.12)); r = vec3f(g * g * (3.0 - 2.0 * g)); } else if (m == 4) { r = pow(mix(vec3f(y), x, 0.8), vec3f(0.82)) * vec3f(1.02, 0.99, 0.98) * 0.93 + vec3f(0.05, 0.04, 0.06); } else { r = mix(vec3f(y), x, 0.55) * vec3f(0.55, 0.72, 1.12) * 0.85; } return pre(sat3(mix(x, r * (1.0 - fade) + fade, amount)), c.a);
@@ -368,3 +368,52 @@ if (pass_i == 0) { let e = rpx() * 1.5; let gx = s(uv + vec2f(e.x, 0.0)) - s(uv 
 //# color|Color|color|#c4b5fd
 //# mode|Blend|choice:Normal,Multiply,Screen,Overlay|3
 let q = uv * asp() * scale; var n = 0.0; let m = i32(kind); if (m == 0) { var d = 9.0; let i0 = floor(q); for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) { let g = i0 + vec2f(f32(x), f32(y)); d = min(d, length(g + 0.5 + 0.45 * sin(u.time + TAU * h22(g)) - q)); } } n = sat1(d); } else if (m == 1) { n = 0.5 + 0.5 * sin(q.x * 1.5 + 9.0 * fbm(q * 0.6)); } else if (m == 2) { let f = abs(fract(q) - 0.5); n = smoothstep(0.44, 0.49, max(f.x, f.y)); } else if (m == 3) { let r = vec2f(1.0, 1.7320508); let a = (q - r * floor(q / r)) - r * 0.5; let q2 = q - r * 0.5; let b = (q2 - r * floor(q2 / r)) - r * 0.5; let g = abs(select(b, a, dot(a, a) < dot(b, b))); n = smoothstep(0.42, 0.49, max(g.x, dot(g, vec2f(0.5, 0.8660254)))); } else { n = fbm(q * vec2f(0.4, 60.0)); } let c = s(uv); let x = sat3(un(c)); return pre(mix(x, blendc(i32(mode), x, color * n), amount), c.a);
+//@ invert|Invert|Stylize|light||negative,flash,x-ray
+//# tint|Tint|color|#ffffff
+//! Cyan negative|tint=#bff4ff
+let c = s(uv); return pre((1.0 - sat3(un(c))) * tint, c.a);
+//@ mirror_image|Mirror|Distortion|light|geo|reflect,symmetry,eyes
+//# side|Keep|choice:Left,Right,Top,Bottom,Four corners|0
+//# at|Mirror line|0.1|0.9|0.5
+var q = uv; let m = i32(side); let l = at; if (m == 0 || m == 4) { q.x = l - abs(q.x - l); } if (m == 1) { q.x = l + abs(q.x - l); } if (m == 2 || m == 4) { q.y = l - abs(q.y - l); } if (m == 3) { q.y = l + abs(q.y - l); } return sm(mix(uv, q, step(0.001, k)));
+//@ repeat_grid|Repeat Grid|Stylize|light|geo|tile,multiply,copies
+//# copies|Copies|1|12|3
+//# offset|Row offset|0|1|0.5
+//# vary|Size variation|0|1|0.25
+//# drift|Movement|0|1|0.15
+var g = (uv - 0.5) * copies + 0.5; let row = floor(g.y); g.x += offset * (row % 2.0) + (h11(row + 3.0) - 0.5) * 2.0 * u.time * drift; let id = floor(g); let z = 1.0 + (h21(id + 9.0) - 0.5) * vary; return mix(s(uv), sz((fract(g) - 0.5) / z + 0.5), k);
+//@ twirl|Twirl|Distortion|light|geo|spiral,swirl,vortex
+//# angle|Angle|-1080|1080|180
+//# size|Radius|0.05|2|0.8
+//# cx|Center X|0|1|0.5
+//# cy|Center Y|0|1|0.5
+let ce = vec2f(cx, cy); let d = (uv - ce) * asp(); let f = sat1(1.0 - length(d) / size); return sm(ce + (rot(angle * k * PI / 180.0 * f * f) * d) / asp());
+//@ light_streak|Light Streak|Lighting|heavy||rays,smear,long exposure,words
+//# amount|Amount|0|3|1.2
+//# length_|Length|0|1|0.5
+//# shape|Direction|choice:From the centre,One way,Both ways|0
+//# angle|Angle|-180|180|0
+//# threshold|Threshold|0|1|0.5
+//# color|Tint|color|#fff6e8
+//! Vertical smear|shape=2,angle=90,length_=0.6
+let c = s(uv); var g = vec3f(0.0); var w = 0.0; let j = h21(uv * u.res) * 0.8; for (var i = 0; i < 48; i++) { let x = (f32(i) + j) / 48.0; var q = uv; if (shape < 0.5) { q = (uv - 0.5) * (1.0 - x * length_) + 0.5; } else if (shape < 1.5) { q = uv - dirv(angle) / asp() * x * length_; } else { q = uv + dirv(angle) / asp() * (x - 0.5) * length_; } let t = s(q); let f = exp(-2.2 * select(x, abs(x - 0.5) * 2.0, shape > 1.5)); g += t.rgb * smoothstep(threshold - 0.15, threshold + 0.15, luma(t.rgb)) * f; w += f; } let l = sat3(g / w * amount * 2.2 * color); return vec4f(1.0 - (1.0 - min(c.rgb, vec3f(1.0))) * (1.0 - l), max(c.a, sat1(luma(l) * 1.3)));
+//@ dither_mosaic|Dither Mosaic|Stylize|light||pixel,dots,1-bit,texture
+//# size|Dot size|2|40|7
+//# levels|Levels|1|6|2
+//# contrast|Contrast|0|2|1.1
+//# mono|Black and white|0|1|1
+let px = rpx() * size; let id = floor(uv / px); let c = s((id + 0.5) * px); let b = vec2i(i32(id.x) & 3, i32(id.y) & 3); let x = b.x ^ b.y; let bay = f32(((x & 1) << 3u) | ((b.y & 1) << 2u) | ((x & 2) ) | ((b.y & 2) >> 1u)) / 16.0; var v = un(c); v = mix(v, vec3f(luma(v)), mono); v = sat3((v - 0.5) * contrast + 0.5); return pre(sat3(floor(v * levels + bay + 0.03) / levels), c.a);
+//@ low_frame_rate|Low Frame Rate|Motion|light|hold=fps|choppy,stop motion,18 fps,stepped
+//# fps|Frames per second|4|30|12
+//! Hand-drawn|fps=8
+//! Gritty edit|fps=18
+return s(uv);
+//@ scan_lines|Fine Scan Lines|Retro|light||screen,lines,monitor
+//# amount|Amount|0|1|0.25
+//# gap|Line gap|2|12|4
+let c = s(uv); let l = 0.5 + 0.5 * cos(uv.y / (rpx().y * gap) * TAU); return vec4f(c.rgb * (1.0 - amount * l), c.a);
+//@ focus_hit|Focus Hit|Motion|heavy||rack focus,blur in,beat
+//# amount|Blur|0|200|60
+//# decay|Decay|0.05|2|0.3
+//# interval|Repeat every (0 = once)|0|4|0
+var t = u.time; if (interval > 0.01) { t = fract(t / interval) * interval; } return disc(uv, amount * exp(-t / decay * 3.2));

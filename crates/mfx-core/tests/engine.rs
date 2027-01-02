@@ -184,7 +184,7 @@ fn text_adjustment_nesting_and_mattes_render() {
     assert_eq!(px(&r.frame(&q, TPS, o).unwrap(), 0.02, 0.05), [0, 0, 0]);
     // Nesting must not change the picture, and unnesting must restore it.
     let ids: Vec<String> = p.tracks.iter().flat_map(|t| &t.clips).map(|c| c.id.clone()).collect();
-    let (n, made) = apply_all(&p, None, vec![Command::Nest { ids, name: "Comp".into() }]).unwrap();
+    let (n, made) = apply_all(&p, None, vec![Command::Nest { ids, name: "Comp".into(), id: None }]).unwrap();
     assert!(differs(&a, &r.frame(&n, TPS, o).unwrap()) < 0.2);
     let sid = n.sequences[0].id.clone();
     let cid = n.sequences[0].tracks[0].clips[0].id.clone();
@@ -527,4 +527,91 @@ fn folders_keep_their_tracks_together() {
     assert!(of(&into, 0) && of(&into, 1) && of(&into, 2));
     let out = apply_all(&p, None, vec![Command::MoveTrack { id: id[0].clone(), index: 3 }]).unwrap().0;
     assert!(!of(&out, 0) && of(&out, 1));
+}
+
+fn lyric_lines() -> Vec<mfx_core::lyrics::LyricLine> {
+    let mut l = mfx_core::lyrics::parse("WELCOME TO / THE NIGHT\nمن اسوء ل اسوء\n\nذا راي الشارع\nلا تحور");
+    mfx_core::lyrics::spread(&mut l, TPS, TPS * 7, &[]).unwrap();
+    l
+}
+fn ink(i: &Image) -> usize {
+    i.rgba.chunks(4).filter(|p| p[0] > 120).count()
+}
+
+#[test]
+fn words_appear_at_their_own_time() {
+    let mut r = renderer();
+    for t in ["ONE TWO THREE", "من اسوء الايام"] {
+        for kind in ["none", "fade", "write", "zoom", "blur", "pop", "wipe"] {
+            let mut s = TextSpec { text: t.into(), size: 150.0, shadow_opacity: 0.0, word_times: vec![TPS / 2, TPS, TPS * 3 / 2], word_mode: "appear".into(), ..Default::default() };
+            s.anim_in = TextAnim { kind: kind.into(), unit: "char".into(), duration: TPS / 5, stagger: 0.5, amount: 1.0 };
+            s.highlight_color = s.color.clone();
+            let mut c = Clip::new(Content::Text { text: Box::new(s) }, "t", 0, TPS * 3);
+            c.transform.y = 0.0;
+            let (p, _) = apply_all(&small(640, 360, 30), None, vec![Command::AddClip { track_id: None, clip: c, mode: Place::Free }]).unwrap();
+            let mut n = |s: f64| ink(&r.frame(&p, from_secs(s), Opts { w: 640, h: 360, ..Default::default() }).unwrap());
+            let v = [n(0.4), n(0.9), n(1.4), n(2.5)];
+            assert_eq!(v[0], 0, "{t} {kind}");
+            assert!(v[1] > 50 && v[2] > v[1] + 50 && v[3] > v[2] + 50, "{t} {kind} {v:?}");
+        }
+    }
+}
+
+#[test]
+fn motion_blur_follows_movement_only() {
+    let mut r = renderer();
+    let o = Opts { w: 320, h: 180, ..Default::default() };
+    let mut c = solid("#ffffff", 0.0, 2.0);
+    (c.transform.scale_x, c.transform.scale_y) = (0.2, 0.2);
+    let still = r.frame(&add(&small(320, 180, 30), c.clone()), TPS, o).unwrap();
+    c.motion_blur = 1.0;
+    assert_eq!(still.rgba, r.frame(&add(&small(320, 180, 30), c.clone()), TPS, o).unwrap().rgba);
+    // One frame width per second: about 11 pixels in one frame.
+    c.keyframes.insert("x".into(), vec![mfx_core::ease::Key { t: 0, v: -0.5, ease: Ease::Linear }, mfx_core::ease::Key { t: TPS, v: 0.5, ease: Ease::Linear }]);
+    let half = |p: &Project, r: &mut Renderer| { let i = r.frame(p, TPS / 2, o).unwrap(); (0..320).filter(|x| { let v = px(&i, *x as f64 / 320.0 + 0.001, 0.5)[0]; (20..235).contains(&v) }).count() };
+    let blurred = half(&add(&small(320, 180, 30), c.clone()), &mut r);
+    c.motion_blur = 0.0;
+    let sharp = half(&add(&small(320, 180, 30), c), &mut r);
+    assert!(sharp <= 4 && (14..=26).contains(&blurred), "{sharp} {blurred}");
+}
+
+#[test]
+fn low_frame_rate_holds_pictures() {
+    let mut r = renderer();
+    let mut c = Clip::new(Content::Overlay { overlay_id: "bg_gradient".into(), params: [("speed".to_string(), Param::Num(3.0))].into() }, "g", 0, TPS * 2);
+    c.effects.push(Effect { id: "e".into(), effect: "low_frame_rate".into(), enabled: true, intensity: 1.0, params: [("fps".to_string(), Param::Num(10.0))].into(), keyframes: Default::default() });
+    let p = add(&small(160, 90, 30), c);
+    let f: Vec<_> = (0..9).map(|i| r.frame(&p, p.settings.fps.frame_to_ticks(i), Opts { w: 160, h: 90, ..Default::default() }).unwrap().rgba).collect();
+    assert!(f[0] == f[1] && f[1] == f[2] && f[2] != f[3] && f[3] == f[5] && f[5] != f[6]);
+}
+
+#[test]
+fn lyric_styles_build_and_rebuild() {
+    use mfx_core::lyrics::{plan, LyricEdit, STYLES};
+    let mut r = renderer();
+    let base = small(320, 180, 30);
+    let before = base.tracks.len();
+    let mut p = base.clone();
+    for s in STYLES {
+        // Each build replaces the one before it, so the style changes everywhere at once.
+        let o = LyricEdit { style: s.id.into(), lines: lyric_lines(), folder: p.lyrics.as_ref().map(|l| l.folder.clone()).unwrap_or_default(), ..Default::default() };
+        let plan = plan(&p, &o).unwrap();
+        let (n, _) = apply_all(&p, None, plan.commands).unwrap();
+        let id = n.lyrics.as_ref().unwrap().folder.clone();
+        let mine: Vec<&Track> = n.tracks.iter().filter(|t| t.folder.as_ref().is_some_and(|f| f.id == id)).collect();
+        assert_eq!(mine.len() + before, n.tracks.len(), "{}", s.id);
+        let words: Vec<&Clip> = mine.iter().filter(|t| t.kind == TrackKind::Text).flat_map(|t| &t.clips).collect();
+        assert_eq!(words.len(), 4);
+        // One font, size rule and colour for every line.
+        let look = |c: &Clip| { let Content::Text { text } = &c.content else { panic!() }; (text.font_arabic.clone(), text.font_latin.clone(), text.color.clone(), text.size as i64, text.word_mode.clone()) };
+        assert!(words.iter().all(|c| look(c) == look(words[0])), "{}", s.id);
+        let a = r.frame(&n, from_secs(2.0), Opts { w: 320, h: 180, ..Default::default() }).unwrap();
+        assert!(r.issues.is_empty(), "{:?}", r.issues);
+        assert!(a.rgba.chunks(4).any(|p| p[0] > 90), "{}", s.id);
+        assert!(n.validate().is_empty());
+        p = n;
+    }
+    let none = LyricEdit { lines: mfx_core::lyrics::parse("no times"), ..Default::default() };
+    assert!(plan(&base, &none).is_err());
+    assert!(mfx_core::lyrics::with_times(&mut mfx_core::lyrics::parse("two words"), &[0], TPS).is_err());
 }

@@ -11,9 +11,10 @@
   import Thumb from '../parts/Thumb.svelte'
   import EffectStack from '../parts/EffectStack.svelte'
   import Preview from '../parts/Preview.svelte'
-  let { kind }: { kind: Kind } = $props()
+  let { kind, stock = false }: { kind: Kind; stock?: boolean } = $props()
+  const all = $derived(st.defs(kind).filter((d) => st.isStock(d) === stock))
   let d = $state.raw<FxDef | null>(null), params = $state.raw<P>({}), shown = $state.raw<P>({}), intensity = $state(1), dur = $state(0.6), blend = $state('screen'), view = $state<'sample' | 'project'>('sample'), timer: any
-  $effect(() => { if (!d || !st.defs(kind).includes(d)) d = st.defs(kind)[0] })
+  $effect(() => { if (!d || !all.includes(d)) d = all[0] })
   $effect(() => { const x = d; if (x) { const q = st.defaults(x); params = q; shown = q; intensity = 1; blend = x.blend ?? 'normal' } })
   $effect(() => { const p = params; clearTimeout(timer); timer = setTimeout(() => (shown = p), 220); return () => clearTimeout(timer) })
   const mine = $derived(S.presets.filter((p) => (kind === 'effect' ? p.kind === 'stack' && p.data.length === 1 && p.data[0].effect === d?.id : kind === 'transition' ? p.kind === 'transition' && p.data.kind === d?.id : p.kind === 'overlay' && p.data.content.overlay_id === d?.id)))
@@ -23,7 +24,7 @@
   function load(p: any) { if (!d) return; const x = kind === 'effect' ? p.data[0] : p.data; params = { ...st.defaults(d), ...(kind === 'overlay' ? x.content.params : x.params) }; if (kind === 'effect') intensity = x.intensity ?? 1; if (kind === 'transition') dur = st.secs(x.duration); if (kind === 'overlay' && x.blend) blend = x.blend }
 </script>
 <div class="g">
-  <div class="l"><Library {kind} big bind:picked={d} /></div>
+  <div class="l"><Library {kind} {stock} big bind:picked={d} /></div>
   <aside class="scroll">{#if d}
     <div class="seg" style="flex:none">{#each [['sample', 'Sample'], ['project', 'Your project']] as const as [v, l]}<button class="grow" class:on={view === v} onclick={() => (view = v)}>{T(l)}</button>{/each}</div>
     {#if view === 'sample'}<div class="big"><Thumb cmd="sample" args={{ kind, id: d.id, params: shown }} n={16} w={420} playing /></div>{:else}<div class="pv"><Preview handles={false} /></div>{/if}

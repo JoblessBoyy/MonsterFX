@@ -326,17 +326,47 @@ impl Renderer {
 
     fn composite(&mut self, cx: &Ctx, c: &Clip, t: Ticks, layer: &T, back: Option<T>, blend: f32) -> T {
         let back = back.unwrap_or_else(|| self.dummy.clone());
-        let g = |p: &str| c.prop(p, t);
-        let f = cx.p.placement(c, t);
+        let op = c.prop("opacity", t).clamp(0.0, 1.0);
+        if c.motion_blur > 0.0 {
+            if let Some(l) = self.smear(cx, c, t, layer) {
+                return self.pass("composite", cx.w, cx.h, &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0, op as f32, blend, 1.0, 0.0], &l, &back);
+            }
+        }
+        self.place_layer(cx, cx.p.placement(c, t), op, layer, &back, blend)
+    }
+
+    /// Average of a layer's positions while the shutter is open, or None when it holds still.
+    fn smear(&mut self, cx: &Ctx, c: &Clip, t: Ticks, layer: &T) -> Option<T> {
+        let open = c.motion_blur * cx.fps.frame_len() as f64;
+        let at = |x: f64| cx.p.placement(c, (t + ((x - 0.5) * open) as Ticks).clamp(c.start, c.end() - 1));
+        let (a, m, b) = (at(0.0), at(0.5), at(1.0));
+        // Furthest that any corner travels, in pixels.
+        let half = cx.w as f64 / cx.h as f64 / 2.0;
+        let far = |f: &Affine, g: &Affine| [(-half, -0.5), (half, -0.5), (half, 0.5), (-half, 0.5)].iter().map(|(u, v)| { let d = |i: usize| (f[i] - g[i]) * u + (f[i + 2] - g[i + 2]) * v + f[i + 4] - g[i + 4]; d(0).hypot(d(1)) * cx.h as f64 }).fold(0.0, f64::max);
+        let px = far(&a, &m) + far(&m, &b);
+        if px < 0.75 {
+            return None;
+        }
+        let n = ((px / 3.0).ceil() as usize).clamp(4, 24);
+        let none = self.dummy.clone();
+        let mut sum = none.clone();
+        for i in 0..n {
+            let one = self.place_layer(cx, at((i as f64 + 0.5) / n as f64), 1.0, layer, &none, 0.0);
+            sum = self.pass("gather", cx.w, cx.h, &[1.0 / n as f32], &one, &sum);
+        }
+        Some(sum)
+    }
+
+    fn place_layer(&mut self, cx: &Ctx, f: Affine, opacity: f64, layer: &T, back: &T, blend: f32) -> T {
         let i = invert(&f);
         let (sx, sy) = (f[0].hypot(f[1]), f[2].hypot(f[3]));
-        let m = [i[0], i[2], i[1], i[3], f[4], f[5], g("opacity").clamp(0.0, 1.0), blend as f64];
+        let m = [i[0], i[2], i[1], i[3], f[4], f[5], opacity, blend as f64];
         let mut p: Vec<f32> = m.iter().map(|v| *v as f32).collect();
         let small = sx.min(sy) * cx.w as f64 / layer.w as f64;
         p.push(if small < 0.3 { 4.0 } else if small < 0.7 { 2.0 } else { 1.0 });
         // Antialias the layer edge only when it is visible inside the frame.
         p.push(if f != IDENTITY { (1.0 / sx.min(sy)) as f32 } else { 0.0 });
-        self.pass("composite", cx.w, cx.h, &p, layer, &back)
+        self.pass("composite", cx.w, cx.h, &p, layer, back)
     }
 
     fn transition(&mut self, cx: &Ctx, tr: &Track, ci: usize, t: Ticks, depth: u32, taps: bool) -> Option<T> {
@@ -390,6 +420,17 @@ impl Renderer {
             return base;
         }
         let mut cur = base;
+        let mut t = t;
+        // A held frame rate applies to the whole stack: the picture is taken from the held moment.
+        for e in c.effects.iter().filter(|e| e.enabled && e.intensity > 0.0) {
+            let Some(name) = fx::effect(&e.effect).and_then(|d| d.hold.as_deref()) else { continue };
+            let fps = e.keyframes.get(name).filter(|v| !v.is_empty()).map(|v| eval_keys(v, t - c.start)).or(e.params.get(name).and_then(Param::num)).unwrap_or(12.0).clamp(1.0, 120.0);
+            let held = c.start + cx.fps.snap(from_secs((secs(t - c.start) * fps + 1e-6).floor() / fps)).min(t - c.start);
+            if held < t {
+                cur = earlier(self, held).unwrap_or(cur);
+                t = held;
+            }
+        }
         let local = t - c.start;
         for e in c.effects.iter().filter(|e| e.enabled) {
             let Some(def) = fx::effect(&e.effect) else {
@@ -640,7 +681,7 @@ fn sample_project(kind: Kind, id: &str, params: &Params) -> Result<Project> {
                 p.tracks[4].clips.clear();
                 p.settings.background = "#1a1c33".into();
             }
-            if d.taps > 0 {
+            if d.taps > 0 || d.hold.is_some() {
                 // Time-based effects need something that moves.
                 let c = &mut p.tracks[2].clips[0];
                 let keys = (0..60).map(|i| Key { t: TPS / 2 * i, v: if i % 2 == 0 { -0.22 } else { 0.22 }, ease: Ease::EaseInOut }).collect();

@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.2.0
+
+Lyric videos.
+
+- **Typography, Lyric video**: paste the lyrics, tap Space once per word along with the song, pick a style and build. Single lines can be tapped again, words nudged, spread evenly or pulled onto beats. The result is ordinary layers in one folder and one undo step.
+- One style covers the whole video and can be changed for every line at once: Night Carnival, Dark Streaks, Red Flash and Collage Monitor.
+- Titles: words can appear at their own time, write themselves on in reading direction, and be scattered by hand-like tilts. Joined Arabic letters stay joined.
+- Motion blur for each layer, following keyframes and parents.
+- **Stock**: drawn scenes and frames, and a place for your own pictures and clips.
+- New effects (Invert, Mirror, Repeat Grid, Twirl, Light Streak, Dither Mosaic, Low Frame Rate, Fine Scan Lines, Focus Hit), transitions (Vertical Smear, Spiral, Negative Flash), overlays (Old Film Gate, Hairline Scratches, Electric Line) and four fonts.
+- Monster AI can build and restyle a lyric video, time words, set parents, folders, compound clips and motion blur, and study still frames of an imported reference video when sharing frames is allowed.
+
+Word times are tapped or spread; MonsterFX does not recognise the words of a song by itself. Projects from earlier versions open unchanged. Projects saved with 1.2.0 should be opened with 1.2.0 or later.
+
 ## 1.1.0
 
 The timeline is now a layer timeline.

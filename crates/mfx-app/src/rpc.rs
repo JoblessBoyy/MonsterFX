@@ -45,7 +45,7 @@ impl App {
                 "effects": fx::effects(), "transitions": fx::transitions(), "overlays": fx::overlays(), "blend_modes": fx::BLEND_MODES,
                 "clip_props": CLIP_PROPS, "eases": ["linear", "hold", "ease_in", "ease_out", "ease_in_out", "back", "bounce", "elastic"],
                 "stacks": presets::stacks(), "text_presets": presets::text_presets(), "chains": presets::chains(), "templates": presets::templates(),
-                "speed_ramps": presets::speed_ramps(), "audio": audio::dsp::list(), "text_default": TextSpec::default(),
+                "speed_ramps": presets::speed_ramps(), "audio": audio::dsp::list(), "lyric_styles": mfx_core::lyrics::STYLES, "text_default": TextSpec::default(),
                 "fonts": fonts::Fonts::global().families(), "favs": self.db.favs()?, "presets": self.db.presets()?, "assets": self.db.assets()?,
                 "recents": self.db.recents()?, "recovery": self.recovery_list(), "media_ext": crate::files::MEDIA_EXT,
                 "open": self.open_path.lock().take(), "sample": std::env::current_exe().is_ok_and(|p| p.parent().is_some_and(|d| d.join("sample").is_dir())), "data_dir": self.dirs.data,
@@ -250,6 +250,33 @@ impl App {
                 notes.insert(0, format!("{} edits, {added} new clips", plan.commands.len()));
                 self.set_draft(Draft { project: Arc::new(np), commands: plan.commands, changes: notes.clone(), scope: None, base: rev, label: "AI Beat Edit".into(), source: "beat".into(), message: None, log: None });
                 json!({"notes": notes}).into()
+            }
+
+            // ---- lyric video ----
+            "lyric_parse" => json!(mfx_core::lyrics::parse(&a.s("text")?)).into(),
+            // Times for every word: tapped (`times`) or spread between `from` and `to`.
+            "lyric_times" => {
+                use mfx_core::lyrics as ly;
+                let mut l = ly::parse(&a.s("text")?);
+                let to: Ticks = a.get("to")?;
+                let bs = if a.opt("snap").unwrap_or(false) { ly::beats(&*self.project()?) } else { vec![] };
+                match a.opt::<Vec<Ticks>>("times") {
+                    Some(mut t) => {
+                        ly::snap(&mut t, &bs);
+                        ly::with_times(&mut l, &t, to)?
+                    }
+                    None => ly::spread(&mut l, a.get("from")?, to, &bs)?,
+                }
+                json!(l).into()
+            }
+            "lyric_build" => {
+                let mut o: mfx_core::lyrics::LyricEdit = a.get("options")?;
+                let p = self.project()?;
+                // The stored folder decides what is replaced, whatever the window still remembers.
+                o.folder = p.lyrics.as_ref().map(|l| l.folder.clone()).unwrap_or_default();
+                let plan = mfx_core::lyrics::plan(&p, &o)?;
+                self.edit(None, plan.commands, Some("Build lyric video"), None)?;
+                json!({"notes": plan.notes}).into()
             }
 
             // ---- export ----

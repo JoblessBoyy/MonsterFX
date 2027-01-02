@@ -2,7 +2,7 @@
 //! assets/shaders/*.wgsl, so an entry cannot exist without an implementation. File format:
 //!
 //! ```text
-//! //@ id|Name|Category|cost|flags|tags      flags: geo, passes=N, taps=N, dt=param, asset=lut|image, blend=mode
+//! //@ id|Name|Category|cost|flags|tags      flags: geo, passes=N, taps=N, dt=param, asset=lut|image, blend=mode, hold=param
 //! //# param|Label|min|max|default           (or  color|#hex  /  choice:A,B|index  /  asset| )
 //! //! Preset name|param=value,param=value
 //! WGSL statements returning a premultiplied vec4f
@@ -56,6 +56,9 @@ pub struct FxDef {
     pub asset: Option<String>,
     #[serde(skip)]
     pub tap_param: Option<String>,
+    /// Parameter with the frame rate this effect holds everything to.
+    #[serde(skip)]
+    pub hold: Option<String>,
     /// The shader applies intensity itself (geometric effects would ghost if cross-faded).
     #[serde(skip)]
     pub own_mix: bool,
@@ -94,6 +97,7 @@ fn parse(text: &str, kind: Kind) -> Vec<FxDef> {
                 blend: None,
                 asset: None,
                 tap_param: None,
+                hold: None,
                 own_mix: false,
                 body: String::new(),
             };
@@ -103,6 +107,7 @@ fn parse(text: &str, kind: Kind) -> Vec<FxDef> {
                     Some(("passes", n)) => d.passes = n.parse().unwrap(),
                     Some(("taps", n)) => d.taps = n.parse().unwrap(),
                     Some(("dt", p)) => d.tap_param = Some(p.into()),
+                    Some(("hold", p)) => d.hold = Some(p.into()),
                     Some(("asset", a)) => d.asset = Some(a.into()),
                     Some(("blend", b)) => d.blend = Some(b.into()),
                     _ => panic!("bad flag {flag} on {}", d.id),

@@ -62,6 +62,8 @@
           </Section>
           {#if c.content.type === 'media'}<Section title={T('Crop')} open={['crop_l', 'crop_t', 'crop_r', 'crop_b'].some((p) => c.transform[p] || c.keyframes?.[p])}>{#each [['crop_l', 'Left'], ['crop_r', 'Right'], ['crop_t', 'Top'], ['crop_b', 'Bottom']] as [p, l]}<Num label={T(l)} value={val(c, p)} min={0} max={1} scale={100} unit="%" def={0} oninput={(v) => put({ [p]: v }, 'Crop')} onend={st.seal} keyed={!!c.keyframes?.[p]?.length} atkey={!!near(c, p)} onkey={easy ? undefined : () => key(p)} />{/each}</Section>{/if}
         {/if}
+        {#if vis && c.content.type !== 'adjustment'}<Section title={T('Motion blur')} open={!!c.motion_blur}><label class="check sm"><input type="checkbox" checked={!!c.motion_blur} onchange={(e) => patchAll({ motion_blur: e.currentTarget.checked ? 0.5 : 0 }, 'Motion blur')} />{T('Blur this layer along its movement')}</label>
+          {#if c.motion_blur}<Num label={T('Shutter')} value={c.motion_blur} min={0.05} max={4} soft={[0.05, 2]} def={0.5} scale={360} unit="°" oninput={(v) => patchAll({ motion_blur: v }, 'Motion blur', 'mb')} onend={st.seal} />{/if}</Section>{/if}
         {#if c.content.type === 'overlay'}{@const d = st.def('overlay', c.content.overlay_id)}{#if d}<Section title={N(d.name)}>
           {#snippet side()}<button class="ib sm" title={T('Save as preset')} aria-label={T('Save as preset')} onclick={() => st.savePreset('overlay', { content: c.content, blend: c.blend }, N(d.name))}><Icon n="star" s={14} /></button>{/snippet}
           {#if d.presets.length}<div class="row wrap" style="gap:4px">{#each d.presets as p}<button class="chip" onclick={() => st.patchClip(c, { content: { params: p.params } }, 'Overlay preset')}>{N(p.name)}</button>{/each}</div>{/if}

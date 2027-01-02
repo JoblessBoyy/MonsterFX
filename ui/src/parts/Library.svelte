@@ -7,11 +7,12 @@
   import type { FxDef, Kind } from '../lib/types'
   import Icon from './Icon.svelte'
   import Thumb from './Thumb.svelte'
-  let { kind, big = false, picked = $bindable(null), only }: { kind: Kind; big?: boolean; picked?: FxDef | null; only?: string[] } = $props()
+  let { kind, big = false, picked = $bindable(null), only, stock = false }: { kind: Kind; stock?: boolean; big?: boolean; picked?: FxDef | null; only?: string[] } = $props()
   let q = $state(''), cat = $state('all')
-  const cats = $derived([...new Set(defs(kind).map((d) => d.category))])
+  const all = $derived(defs(kind).filter((d) => only || st.isStock(d) === stock))
+  const cats = $derived([...new Set(all.map((d) => d.category))])
   $effect(() => { void kind; cat = 'all' })
-  const list = $derived(defs(kind).filter((d) => (!only || only.includes(d.id)) && (cat === 'all' || (cat === 'fav' ? st.isFav(kind, d.id) : d.category === cat)) && (!q || match(q, d.name, N(d.name), d.category, N(d.category), ...d.tags, ...d.tags.map((t) => N(t))))))
+  const list = $derived(all.filter((d) => (!only || only.includes(d.id)) && (cat === 'all' || (cat === 'fav' ? st.isFav(kind, d.id) : d.category === cat)) && (!q || match(q, d.name, N(d.name), d.category, N(d.category), ...d.tags, ...d.tags.map((t) => N(t))))))
   const stacks = $derived(kind === 'effect' && !only && cat === 'all' && !q ? S.presets.filter((p) => p.kind === 'stack') : [])
   const add = (d: FxDef) => (kind === 'effect' ? st.addEffect(d.id) : kind === 'transition' ? st.addTransition(d.id) : st.addOverlay(d.id))
   const ctx = (e: MouseEvent, d: FxDef) => st.menu(e, [

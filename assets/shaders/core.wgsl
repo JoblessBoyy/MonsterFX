@@ -39,3 +39,6 @@ fn lay(uv: vec2f) -> vec4f {
 @fragment fn fs(v: V) -> @location(0) vec4f { let c = s(v.uv); return vec4f(sat3(c.rgb + u.p[0].rgb * (1.0 - sat1(c.a))), 1.0); }
 //== copy
 @fragment fn fs(v: V) -> @location(0) vec4f { return s(v.uv); }
+//== gather
+// Adds src at a weight to what is in org.
+@fragment fn fs(v: V) -> @location(0) vec4f { return o(v.uv) + s(v.uv) * u.p[0].x; }

@@ -5,7 +5,7 @@ import { setLang, T } from './i18n.svelte'
 import { rpc, shell, forget } from './rpc'
 import { TPS, type AudioFx, type Clip, type Cmd, type Doc, type Fps, type FxDef, type Job, type Key, type KeyRef, type Kind, type Media, type Param, type Project, type Ticks, type Track } from './types'
 
-export const WORKSPACES = ['welcome', 'edit', 'media', 'effects', 'transitions', 'overlays', 'typography', 'audio', 'templates', 'ai', 'export', 'settings'] as const
+export const WORKSPACES = ['welcome', 'edit', 'media', 'effects', 'transitions', 'overlays', 'stock', 'typography', 'audio', 'templates', 'ai', 'export', 'settings'] as const
 export type Ws = (typeof WORKSPACES)[number]
 export type Toast = { id: number; level: 'info' | 'ok' | 'warning' | 'error'; text: string; action?: { label: string; run: () => void } }
 export type Menu = { x: number; y: number; items: (MenuItem | null)[] }
@@ -56,7 +56,7 @@ class Store {
   recovery = $state.raw<any[]>([])
   proxies = $state.raw<string[]>([])
   encoders = $state.raw<any[] | null>(null)
-  left = $state<'media' | 'effects' | 'transitions' | 'overlays' | 'text' | 'audio' | 'templates' | 'favorites' | 'ai'>('media')
+  left = $state<'media' | 'effects' | 'transitions' | 'overlays' | 'stock' | 'text' | 'audio' | 'templates' | 'favorites' | 'ai'>('media')
   tab = $state<'clip' | 'effects' | 'text' | 'audio' | 'color'>('clip')
   bypass = $state<string | null>(null)
   zoom = $state(60)
@@ -467,6 +467,8 @@ export async function installFonts(files?: string[]) {
   if (paths.length) await attempt(async () => { const r = await rpc<string[]>('font_install', { paths }); toast(T('Installed {0}', r.join(', ')), 'ok') })
 }
 export const defs = (k: Kind): FxDef[] => (S.boot ? (k === 'effect' ? S.boot.effects : k === 'transition' ? S.boot.transitions : S.boot.overlays) : [])
+/** Drawn scenes and frames live in the Stock tab; the rest are overlays. */
+export const isStock = (d: FxDef) => /^Stock /.test(d.category)
 export const def = (k: Kind, id: string) => defs(k).find((d) => d.id === id)
 export const defaults = (d: FxDef) => Object.fromEntries(d.params.map((p) => [p.id, p.default])) as Record<string, Param>
 

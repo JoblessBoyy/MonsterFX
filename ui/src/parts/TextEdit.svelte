@@ -11,7 +11,7 @@
   let { text, duration, start = 0, onchange, onend }: { text: any; duration: number; start?: number; onchange: (patch: any) => void; onend: () => void } = $props()
   const once = (p: any) => { onchange(p); onend() }
   const latin = $derived(S.fonts), arabic = $derived(S.fonts.filter((f) => f.arabic)), weights = $derived([...new Set([text.font_latin, text.font_arabic].flatMap((n) => S.fonts.find((f) => f.name === n)?.weights ?? []))].sort((a, b) => a - b))
-  const ANIMS = [['none', 'None'], ['fade', 'Fade'], ['slide_up', 'Slide up'], ['slide_down', 'Slide down'], ['slide_side', 'Slide in reading direction'], ['pop', 'Pop'], ['zoom', 'Zoom'], ['typewriter', 'Typewriter'], ['blur', 'Blur'], ['spin', 'Spin'], ['drop', 'Drop'], ['wipe', 'Wipe'], ['explode', 'Explode'], ['glitch', 'Glitch']]
+  const ANIMS = [['none', 'None'], ['fade', 'Fade'], ['slide_up', 'Slide up'], ['slide_down', 'Slide down'], ['slide_side', 'Slide in reading direction'], ['pop', 'Pop'], ['zoom', 'Zoom'], ['write', 'Write on'], ['typewriter', 'Typewriter'], ['blur', 'Blur'], ['spin', 'Spin'], ['drop', 'Drop'], ['wipe', 'Wipe'], ['explode', 'Explode'], ['glitch', 'Glitch']]
   const UNITS = [['all', 'Everything'], ['line', 'Each line'], ['word', 'Each word'], ['char', 'Each letter']]
   const LOOPS = [['none', 'None'], ['pulse', 'Pulse'], ['wave', 'Wave'], ['float', 'Float'], ['shake', 'Shake'], ['flicker', 'Flicker']]
   const words = $derived(String(text.text).split(/\s+/).filter(Boolean))
@@ -41,6 +41,7 @@
   <Num label={T('Word spacing')} value={text.word_spacing} min={-50} max={300} soft={[-20, 120]} def={0} oninput={(v) => onchange({ word_spacing: v })} {onend} />
   <Num label={T('Line spacing')} value={text.line_spacing} min={0.5} max={4} soft={[0.6, 2.5]} def={1.2} oninput={(v) => onchange({ line_spacing: v })} {onend} />
   <Num label={T('Line width')} value={text.wrap} min={0.1} max={1.5} def={0.9} scale={100} unit="%" oninput={(v) => onchange({ wrap: v })} {onend} />
+  <Num label={T('Scatter words')} value={text.scatter ?? 0} min={0} max={1} def={0} scale={100} unit="%" oninput={(v) => onchange({ scatter: v })} {onend} />
   <p class="dim sm">{T('Spacing never breaks joined Arabic letters. Kashida stretches the joins instead.')}</p>
 </Section>
 <Section title={T('Fill and outline')}>
@@ -76,10 +77,11 @@
   {#if text.anim_loop !== 'none'}<Num label={T('Amount')} value={text.loop_amount} min={0} max={3} def={1} oninput={(v) => onchange({ loop_amount: v })} {onend} /><Num label={T('Speed')} value={text.loop_speed} min={0.05} max={8} def={1} oninput={(v) => onchange({ loop_speed: v })} {onend} />{/if}
 </Section>
 <Section title={T('Lyric timing')} open={text.word_times.length > 0}>
-  <p class="mut sm">{T('Words light up at their own time. Tap along with the song, or spread them evenly and adjust.')}</p>
+  <p class="mut sm">{T('Words light up or appear at their own time. Tap along with the song, or spread them evenly and adjust.')}</p>
   {#if taps}<button class="btn pri big" onpointerdown={tap}>{T('Tap on each word')}: <bdi>{words[taps.length]}</bdi></button><div class="row"><span class="num sm mut">{taps.length} / {words.length}</span><button class="btn quiet end" onclick={() => { taps = null; void st.pause() }}>{T('Cancel')}</button></div>
   {:else}<div class="row wrap"><button class="btn" onclick={startTaps} disabled={!words.length || !duration}><Icon n="beat" />{T('Tap along')}</button><button class="btn" onclick={even}>{T('Spread evenly')}</button>{#if text.word_times.length}<button class="btn quiet" onclick={() => once({ word_times: [] })}>{T('Clear')}</button>{/if}</div>{/if}
-  {#if text.word_times.length}<label class="row sm"><input type="color" value={text.highlight_color} oninput={(e) => onchange({ highlight_color: e.currentTarget.value })} onchange={onend} />{T('Highlight colour')}</label>
+  {#if text.word_times.length}<div class="seg">{#each [['light', 'Light up'], ['appear', 'Appear']] as [v, l]}<button class="grow" class:on={(text.word_mode ?? 'light') === v} aria-pressed={(text.word_mode ?? 'light') === v} onclick={() => once({ word_mode: v })}>{T(l)}</button>{/each}</div>
+    <label class="row sm"><input type="color" value={text.highlight_color} oninput={(e) => onchange({ highlight_color: e.currentTarget.value })} onchange={onend} />{T('Highlight colour')}</label>
     <div class="wt">{#each words.slice(0, text.word_times.length) as w, i}<bdi class="cut">{w}</bdi><input class="in num" type="number" step="0.05" min="0" aria-label={T('Time of {0}', w)} value={+(text.word_times[i] / TPS).toFixed(2)} onchange={(e) => once({ word_times: text.word_times.map((x: number, j: number) => (j === i ? Math.round(e.currentTarget.valueAsNumber * TPS) || 0 : x)) })} />{/each}</div>{/if}
 </Section>
 <style>.tx-main { padding: 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--line) } textarea { font-size: 15px } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px } label > span { display: block; margin-bottom: 3px } .wt { display: grid; grid-template-columns: 1fr 84px; gap: 4px 10px; align-items: center; max-height: 220px; overflow: auto; margin-top: 6px }</style>

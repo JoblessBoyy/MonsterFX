@@ -81,9 +81,10 @@ pub enum Command {
     RemoveMarker { id: String },
     ClearMarkers { #[serde(default)] kinds: Vec<String> },
     SetBeats { media_id: String, analysis: Option<crate::beat::BeatAnalysis> },
-    Nest { ids: Vec<String>, name: String },
+    Nest { ids: Vec<String>, name: String, #[serde(default)] id: Option<String> },
     Unnest { id: String },
     LogAi { entry: AiOperation },
+    SetLyrics { edit: Option<Box<crate::lyrics::LyricEdit>> },
 }
 fn user() -> String {
     "user".into()
@@ -279,6 +280,7 @@ fn check_clip(p: &Project, c: &mut Clip) -> Result<()> {
     ensure!(c.duration > 0, "clip duration must be positive");
     ensure!(c.speed.is_finite() && (0.01..=100.0).contains(&c.speed), "speed must be between 0.01x and 100x");
     ensure!(fx::BLEND_MODES.contains(&c.blend.as_str()), "blend mode '{}' does not exist", c.blend);
+    c.motion_blur = finite(c.motion_blur, "motion blur")?.clamp(0.0, 4.0);
     for (prop, lo, hi) in CLIP_PROPS {
         let v = finite(c.base_prop(prop), prop)?;
         c.set_base_prop(prop, v.clamp(*lo, *hi));
@@ -311,6 +313,8 @@ fn check_clip(p: &Project, c: &mut Clip) -> Result<()> {
             text.size = finite(text.size, "size")?.clamp(4.0, 2000.0);
             text.extrude = finite(text.extrude, "extrude")?.clamp(0.0, 200.0);
             text.kashida = text.kashida.min(20);
+            text.scatter = finite(text.scatter, "scatter")?.clamp(0.0, 1.0);
+            ensure!(["light", "appear"].contains(&text.word_mode.as_str()), "word_mode must be light or appear");
         }
         _ => {}
     }
@@ -692,7 +696,7 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             c.group = Some(g);
         }
         Command::PatchClip { id, patch } => {
-            let allowed = ["name", "transform", "blend", "audio", "content", "keyframes", "transition_in", "transition_out", "group"];
+            let allowed = ["name", "transform", "blend", "motion_blur", "audio", "content", "keyframes", "transition_in", "transition_out", "group"];
             let o = patch.as_object().ok_or_else(|| anyhow!("patch must be an object"))?;
             if let Some(k) = o.keys().find(|k| !allowed.contains(&k.as_str())) {
                 bail!("clip field '{k}' cannot be changed this way");
@@ -868,7 +872,7 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                 None => p.beats.remove(&media_id),
             };
         }
-        Command::Nest { ids, name } => {
+        Command::Nest { ids, name, id } => {
             ensure!(!ids.is_empty(), "select clips to nest");
             let at: Vec<(usize, usize)> = ids.iter().map(|i| find(p, i)).collect::<Result<_>>()?;
             let lo = at.iter().map(|&(t, c)| p.tracks[t].clips[c].start).min().unwrap();
@@ -886,7 +890,10 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                 }
             }
             let seq = Sequence { id: new_id(), name: name.clone(), tracks };
-            let clip = Clip::new(Content::Sequence { sequence_id: seq.id.clone() }, &name, lo, hi - lo);
+            let mut clip = Clip::new(Content::Sequence { sequence_id: seq.id.clone() }, &name, lo, hi - lo);
+            if let Some(id) = id {
+                clip.id = id;
+            }
             made.push(clip.id.clone());
             p.sequences.push(seq);
             let mut hi_ix = track_ix(p, &host)?;
@@ -931,6 +938,7 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                 p.sequences.retain(|s| s.id != sid);
             }
         }
+        Command::SetLyrics { edit } => p.lyrics = edit,
         Command::LogAi { entry } => {
             p.ai_operations.push(entry);
             let n = p.ai_operations.len();
@@ -1098,6 +1106,7 @@ pub fn describe(c: &Command, p: &Project) -> String {
         Command::Nest { ids, .. } => format!("Make a compound clip from {} clips", ids.len()),
         Command::Unnest { .. } => "Break apart compound clip".into(),
         Command::LogAi { .. } => "Monster AI edit".into(),
+        Command::SetLyrics { .. } => "Change lyrics".into(),
     }
 }
 

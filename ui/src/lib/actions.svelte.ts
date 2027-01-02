@@ -100,6 +100,7 @@ export const ACTIONS: Action[] = [
   { id: 'ws_effects', label: 'Effects Studio', group: 'Workspaces', key: 'F3', run: go('effects'), when: doc },
   { id: 'ws_transitions', label: 'Transitions Studio', group: 'Workspaces', key: 'F4', run: go('transitions'), when: doc },
   { id: 'ws_overlays', label: 'Overlay Library', group: 'Workspaces', key: 'F5', run: go('overlays'), when: doc },
+  { id: 'ws_stock', label: 'Stock', group: 'Workspaces', key: 'F10', run: go('stock'), when: doc },
   { id: 'ws_typography', label: 'Typography Studio', group: 'Workspaces', key: 'F6', run: go('typography'), when: doc },
   { id: 'ws_audio', label: 'Audio Studio', group: 'Workspaces', key: 'F7', run: go('audio'), when: doc },
   { id: 'ws_ai', label: 'Monster AI', group: 'Workspaces', key: 'F8', run: go('ai'), when: doc },

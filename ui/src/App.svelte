@@ -10,6 +10,7 @@
   import Editor from './ws/Editor.svelte'
   import MediaWs from './ws/MediaWs.svelte'
   import Studio from './ws/Studio.svelte'
+  import Stock from './ws/Stock.svelte'
   import Typography from './ws/Typography.svelte'
   import AudioWs from './ws/AudioWs.svelte'
   import Templates from './ws/Templates.svelte'
@@ -18,7 +19,7 @@
   import Settings from './ws/Settings.svelte'
   let failed = $state('')
   st.start().catch((e) => (failed = e.message))
-  const TABS: [st.Ws, string, boolean][] = [['edit', 'Edit', true], ['media', 'Media', false], ['effects', 'Effects', true], ['transitions', 'Transitions', false], ['overlays', 'Overlays', false], ['typography', 'Typography', true], ['audio', 'Audio', true], ['templates', 'Templates', true], ['ai', 'Monster AI', true]]
+  const TABS: [st.Ws, string, boolean][] = [['edit', 'Edit', true], ['media', 'Media', false], ['effects', 'Effects', true], ['transitions', 'Transitions', false], ['overlays', 'Overlays', false], ['stock', 'Stock', true], ['typography', 'Typography', true], ['audio', 'Audio', true], ['templates', 'Templates', true], ['ai', 'Monster AI', true]]
   const running = $derived(S.jobs.filter((j) => j.state === 'running' || j.state === 'queued'))
   const needsDoc = $derived(!S.doc && !['welcome', 'templates', 'settings'].includes(S.ws))
   function file(e: MouseEvent) {
@@ -48,7 +49,7 @@
     <main>
       {#if needsDoc}<div class="empty" style="height:100%"><Icon n="film" s={34} /><p>{T('Open or create a project first.')}</p><div class="row"><button class="btn pri" onclick={() => (S.modal = 'new')}>{T('New project')}</button><button class="btn" onclick={st.open}>{T('Open project')}</button></div></div>
       {:else if S.ws === 'welcome'}<Welcome />{:else if S.ws === 'edit'}<Editor />{:else if S.ws === 'media'}<MediaWs />
-      {:else if S.ws === 'effects'}<Studio kind="effect" />{:else if S.ws === 'transitions'}<Studio kind="transition" />{:else if S.ws === 'overlays'}<Studio kind="overlay" />
+      {:else if S.ws === 'effects'}<Studio kind="effect" />{:else if S.ws === 'transitions'}<Studio kind="transition" />{:else if S.ws === 'overlays'}<Studio kind="overlay" />{:else if S.ws === 'stock'}<Stock />
       {:else if S.ws === 'typography'}<Typography />{:else if S.ws === 'audio'}<AudioWs />{:else if S.ws === 'templates'}<Templates />{:else if S.ws === 'ai'}<Ai />{:else if S.ws === 'export'}<Export />{:else}<Settings />{/if}
     </main>
   </div>

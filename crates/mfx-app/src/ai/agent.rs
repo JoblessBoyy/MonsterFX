@@ -56,7 +56,7 @@ fn system(mode: &str, lang: &str, structured: Option<&[Tool]>) -> String {
         "assist" => "Help with whatever is asked. Suggest first when the request is vague; make the edits when it is clear.",
         "edit" => "Carry out timeline edits exactly as asked, with the fewest changes that do the job.",
         "beat" => "Build edits that follow the music. Detect beats before planning, and tell the user when confidence is low.",
-        "typography" => "Design titles and lyrics. Write correct Arabic when Arabic is asked for, choose fitting presets, and keep text readable and inside the frame.",
+        "typography" => "Design titles and lyrics. Write correct Arabic when Arabic is asked for, choose fitting presets, and keep text readable and inside the frame. For a lyric video use build_lyric_edit: it gives every line the same style and can restyle the whole video at once. If the user has a reference video in the project, study it with look_at_media first and pick the closest style. You cannot hear the song: without word times from the user, spread the words or snap them to beats and say that tapping them in Typography, Lyric video is more exact.",
         "effects" => "Design effects, transitions, overlays and colour. Look up parameters before using an effect. Prefer few, well-tuned effects.",
         "analyze" => "Review the project: pacing, sound, colour and technical problems. Base every statement on tool results.",
         _ => "Find what makes the project slow or likely to fail on export, starting with check_project, and propose fixes.",

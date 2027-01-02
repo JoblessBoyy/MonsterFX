@@ -15,14 +15,14 @@
   import SoundPanel from '../parts/SoundPanel.svelte'
   import Chat from '../parts/Chat.svelte'
   const L = $derived(S.settings.layout)
-  const tabs: [typeof S.left, string, string][] = [['media', 'film', 'Media'], ['effects', 'wand', 'Effects'], ['transitions', 'swap', 'Transitions'], ['overlays', 'layers', 'Overlays'], ['text', 'text', 'Text'], ['audio', 'music', 'Audio'], ['templates', 'grid', 'Templates'], ['favorites', 'star', 'Favourites'], ['ai', 'ai', 'Monster AI']]
+  const tabs: [typeof S.left, string, string][] = [['media', 'film', 'Media'], ['effects', 'wand', 'Effects'], ['transitions', 'swap', 'Transitions'], ['overlays', 'layers', 'Overlays'], ['stock', 'image', 'Stock'], ['text', 'text', 'Text'], ['audio', 'music', 'Audio'], ['templates', 'grid', 'Templates'], ['favorites', 'star', 'Favourites'], ['ai', 'ai', 'Monster AI']]
   const pick = (id: typeof S.left) => { if (S.left === id && L.left_open) void set({ layout: { left_open: false } }); else { S.left = id; if (!L.left_open) void set({ layout: { left_open: true } }) } }
 </script>
 <div class="ed">
   <div class="mid">
     <nav class="rail" aria-label={T('Panels')}>{#each tabs as [id, ic, l]}<button class:on={S.left === id && L.left_open} aria-pressed={S.left === id && L.left_open} onclick={() => pick(id)}><Icon n={ic} s={18} /><span>{T(l)}</span></button>{/each}</nav>
     {#if L.left_open}<aside style:width="{L.left}px" aria-label={T('Library')}>
-      {#if S.left === 'media'}<MediaPanel />{:else if S.left === 'effects'}<Library kind="effect" />{:else if S.left === 'transitions'}<Library kind="transition" />{:else if S.left === 'overlays'}<Library kind="overlay" />{:else if S.left === 'text'}<TextPanel />{:else if S.left === 'audio'}<SoundPanel />{:else if S.left === 'templates'}<div class="scroll pad"><p class="mut sm">{T('Opening a template starts a new project.')}</p><TemplateGrid small /></div>{:else if S.left === 'favorites'}<FavPanel />{:else}<Chat compact />{/if}
+      {#if S.left === 'media'}<MediaPanel />{:else if S.left === 'effects'}<Library kind="effect" />{:else if S.left === 'transitions'}<Library kind="transition" />{:else if S.left === 'overlays'}<Library kind="overlay" />{:else if S.left === 'stock'}<Library kind="overlay" stock />{:else if S.left === 'text'}<TextPanel />{:else if S.left === 'audio'}<SoundPanel />{:else if S.left === 'templates'}<div class="scroll pad"><p class="mut sm">{T('Opening a template starts a new project.')}</p><TemplateGrid small /></div>{:else if S.left === 'favorites'}<FavPanel />{:else}<Chat compact />{/if}
     </aside><Split k="left" min={230} max={620} />{/if}
     <div class="pre"><Preview /></div>
     {#if L.right_open}<Split k="right" sign={-1} min={250} max={560} /><aside style:width="{L.right}px" aria-label={T('Inspector')}><Inspector /></aside>{/if}

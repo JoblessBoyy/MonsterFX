@@ -11,7 +11,8 @@ MonsterFX includes:
 | cpal, rustfft | Sound | MIT or Apache-2.0 |
 | SQLite, rusqlite | Settings | Public domain, MIT |
 | Svelte | Interface | MIT |
-| Amiri, Bebas Neue, Cairo, IBM Plex Sans Arabic, Inter, Montserrat, Noto Naskh Arabic, Noto Sans Arabic, Oswald, Playfair Display, Roboto, Tajawal | Fonts | SIL Open Font License 1.1 |
+| Amiri, Bebas Neue, Cairo, Caveat Brush, IBM Plex Sans Arabic, Inter, Lalezar, Montserrat, Noto Naskh Arabic, Noto Sans Arabic, Oswald, Playfair Display, Rakkas, Roboto, Tajawal | Fonts | SIL Open Font License 1.1 |
+| Permanent Marker | Font | Apache License 2.0 |
 
 The full list of Rust libraries and all licence texts are in the `licenses` folder of the installation.
 

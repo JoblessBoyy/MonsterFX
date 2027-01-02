@@ -29,6 +29,8 @@ FFmpeg decodes, the engine mixes at the project rate in 32-bit float. Playback a
 
 Beat detection computes onset strength from the spectrum, finds tempo candidates by autocorrelation, tracks beats with dynamic programming, and reports a confidence value that the interface shows.
 
+`lyrics.rs` turns lyrics with word times into ordinary tracks. The request (lines, times, style) is stored in the project as `lyrics`, so a new style rebuilds the whole folder in one step. `cargo run -p mfx-core --example looks` renders contact sheets of styles, effects, transitions and overlays for checking by eye.
+
 ## Export
 
 Frames go to FFmpeg through a pipe, sound through a file. The finished file is probed for length, streams and frame count before the job reports success. A failed or cancelled export removes its file.

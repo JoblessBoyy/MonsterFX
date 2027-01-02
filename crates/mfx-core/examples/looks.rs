@@ -1,0 +1,49 @@
+//! Contact sheets for checking looks by eye.
+//!   cargo run -p mfx-core --example looks -- <folder> overlay stock_eye,film_gate
+//!   cargo run -p mfx-core --example looks -- <folder> style night_carnival
+use mfx_core::commands::apply_all;
+use mfx_core::fx::Kind;
+use mfx_core::lyrics;
+use mfx_core::media::FramePool;
+use mfx_core::model::*;
+use mfx_core::render::{encode_jpeg, Image, Opts, Renderer};
+use mfx_core::time::{from_secs, Fps};
+use std::sync::Arc;
+
+fn sheet(v: &[Image], cols: usize) -> Image {
+    let (w, h) = (v[0].w as usize, v[0].h as usize);
+    let rows = v.len().div_ceil(cols);
+    let mut out = vec![40u8; w * cols * h * rows * 4];
+    for (i, im) in v.iter().enumerate() {
+        for y in 0..h {
+            let at = ((i / cols * h + y) * w * cols + i % cols * w) * 4;
+            out[at..at + w * 4].copy_from_slice(&im.rgba[y * w * 4..(y + 1) * w * 4]);
+        }
+    }
+    Image { w: (w * cols) as u32, h: (h * rows) as u32, rgba: out }
+}
+fn main() -> anyhow::Result<()> {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let mut r = Renderer::new(Arc::new(FramePool::default()), "auto")?;
+    for id in a[2].split(',') {
+        let mut v = vec![];
+        if a[1] == "style" {
+            let base = Project::new("looks", Settings { width: 1280, height: 720, fps: Fps::new(30, 1), ..Default::default() });
+            let mut l = lyrics::parse("WELCOME\nTO THE / CARNIVAL\n\nمن اسوء ل اسوء\nتصور شف ذا راي الشارع");
+            lyrics::spread(&mut l, from_secs(0.3), from_secs(7.5), &[])?;
+            let plan = lyrics::plan(&base, &lyrics::LyricEdit { style: id.into(), lines: l, ..Default::default() })?;
+            let (p, _) = apply_all(&base, None, plan.commands)?;
+            for i in 0..30 {
+                v.push(r.frame(&p, from_secs(0.1 + i as f64 * 0.25), Opts { w: 400, h: 226, ..Default::default() })?);
+            }
+        } else {
+            let k = match a[1].as_str() { "effect" => Kind::Effect, "transition" => Kind::Transition, _ => Kind::Overlay };
+            for i in 0..5 {
+                v.push(r.sample(k, id, &Params::new(), 0.3 + i as f64 * 0.2, 400, 226)?);
+            }
+        }
+        anyhow::ensure!(r.issues.is_empty(), "{:?}", r.issues);
+        std::fs::write(format!("{}/{id}.jpg", a[0]), encode_jpeg(&sheet(&v, 5), 88)?)?;
+    }
+    Ok(())
+}

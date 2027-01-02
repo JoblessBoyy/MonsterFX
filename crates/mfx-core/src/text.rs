@@ -9,7 +9,7 @@ use crate::time::{secs, Ticks, TPS};
 use rustybuzz::{Direction, UnicodeBuffer};
 use std::ops::Range;
 use std::sync::Arc;
-use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, Rect, Shader, SpreadMode, Stroke, Transform};
+use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, Rect, Shader, SpreadMode, Stroke, Transform};
 use unicode_bidi::{BidiInfo, Level};
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
@@ -341,6 +341,8 @@ pub struct Unit {
     pub path: Path,
     pub center: (f32, f32),
     pub word: usize,
+    /// Read from right to left.
+    pub rtl: bool,
 }
 pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
     let ranges: Vec<Range<usize>> = match unit {
@@ -367,7 +369,7 @@ pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
         .filter_map(|(p, r)| {
             let path = p.finish()?;
             let b = path.bounds();
-            Some(Unit { center: ((b.left() + b.right()) / 2.0, (b.top() + b.bottom()) / 2.0), word: l.words.partition_point(|w| w.end <= r.start), path })
+            Some(Unit { center: ((b.left() + b.right()) / 2.0, (b.top() + b.bottom()) / 2.0), word: l.words.partition_point(|w| w.end <= r.start), rtl: l.text[r].chars().find(|c| c.is_alphabetic()).map_or(l.rtl, is_arabic), path })
         })
         .collect()
 }
@@ -380,8 +382,10 @@ struct Pose {
     rot: f32,
     alpha: f32,
     split: f32,
+    /// How much of the shape is written, in reading direction.
+    drawn: f32,
 }
-const REST: Pose = Pose { dx: 0.0, dy: 0.0, scale: 1.0, rot: 0.0, alpha: 1.0, split: 0.0 };
+const REST: Pose = Pose { dx: 0.0, dy: 0.0, scale: 1.0, rot: 0.0, alpha: 1.0, split: 0.0, drawn: 1.0 };
 
 fn rnd(i: usize, s: u32) -> f32 {
     let x = crate::media::fnv(&[(i as u32).to_le_bytes(), s.to_le_bytes()].concat());
@@ -397,6 +401,7 @@ fn pose(a: &TextAnim, x: f32, i: usize, u: &Unit, size: f32, rtl: bool, t: f64) 
     let fade = (x * 2.0).min(1.0);
     match a.kind.as_str() {
         "fade" | "blur" | "wipe" => Pose { alpha: if a.kind == "wipe" { 1.0 } else { x }, ..REST },
+        "write" => Pose { drawn: x, alpha: if x > 0.0 { 1.0 } else { 0.0 }, ..REST },
         "slide_up" => Pose { dy: far * size * amt, alpha: fade, ..REST },
         "slide_down" => Pose { dy: -far * size * amt, alpha: fade, ..REST },
         // Enters from the side reading starts on.
@@ -457,14 +462,32 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
     let us = units(l, unit);
     let n = us.len();
     let size = spec.size as f32;
+    let appear = spec.word_mode == "appear" && !spec.word_times.is_empty();
+    // Position of each unit inside its word, so letters of an arriving word follow each other.
+    let in_word: Vec<(usize, usize)> = us.iter().enumerate().map(|(i, u)| (us[..i].iter().rev().take_while(|v| v.word == u.word).count(), us.iter().filter(|v| v.word == u.word).count())).collect();
     let poses: Vec<Pose> = us
         .iter()
         .enumerate()
         .map(|(i, u)| {
-            let mut p = if pin < 1.0 { pose(ai, stagger(ai, pin, i, n), i, u, size, l.rtl, t) } else { REST };
+            let word_at = spec.word_times.get(u.word).copied();
+            let mut p = match word_at.filter(|_| appear) {
+                Some(wt) if local < wt => Pose { alpha: 0.0, ..REST },
+                Some(wt) if ai.kind != "none" && local - wt < ai.duration => {
+                    let (k, m) = in_word[i];
+                    let x = stagger(ai, (local - wt) as f64 / ai.duration.max(1) as f64, k, m);
+                    match ai.kind.as_str() {
+                        // These act on the whole block otherwise; here the word does it by itself.
+                        "wipe" => Pose { drawn: x, ..REST },
+                        "blur" => Pose { alpha: x, scale: 1.0 + 0.2 * (1.0 - x) * ai.amount as f32, ..REST },
+                        _ => pose(ai, x, i, u, size, l.rtl, t),
+                    }
+                }
+                None if pin < 1.0 => pose(ai, stagger(ai, pin, i, n), i, u, size, l.rtl, t),
+                _ => REST,
+            };
             if pout < 1.0 {
                 let q = pose(ao, stagger(ao, pout, n - 1 - i, n), i, u, size, l.rtl, t);
-                p = Pose { dx: p.dx + q.dx, dy: p.dy + q.dy, scale: p.scale * q.scale, rot: p.rot + q.rot, alpha: p.alpha * q.alpha, split: p.split.max(q.split) };
+                p = Pose { dx: p.dx + q.dx, dy: p.dy + q.dy, scale: p.scale * q.scale, rot: p.rot + q.rot, alpha: p.alpha * q.alpha, split: p.split.max(q.split), drawn: p.drawn.min(q.drawn) };
             }
             let (amt, sp) = (spec.loop_amount as f32, spec.loop_speed);
             let ph = (t * sp * std::f64::consts::TAU) as f32;
@@ -480,7 +503,7 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
                 "flicker" => p.alpha *= 1.0 - 0.6 * amt.min(1.6) * if rnd(0, (t * 18.0 * sp) as u32) > 0.72 { 1.0 } else { 0.0 },
                 _ => {}
             }
-            if let Some(&wt) = spec.word_times.get(u.word) {
+            if let Some(wt) = word_at.filter(|_| !appear) {
                 let d = secs(local - wt);
                 if d < 0.0 {
                     p.alpha *= 0.45;
@@ -491,12 +514,43 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
             p
         })
         .collect();
+    let loose: Vec<Transform> = if spec.scatter <= 0.0 { vec![] } else {
+        let k = spec.scatter.min(1.0) as f32;
+        units(l, "word").iter().map(|u| {
+            let r = |s: u32| (rnd(u.word, s + 40) - 0.5) * 2.0 * k;
+            let (c, z) = (u.center, 1.0 + r(3) * 0.14);
+            Transform::from_translate(c.0 + r(1) * size * 0.07, c.1 + r(2) * size * 0.09).pre_rotate(r(0) * 7.0).pre_scale(z, z).pre_translate(-c.0, -c.1)
+        }).collect()
+    };
     let place = |i: usize| {
         let (p, c) = (poses[i], us[i].center);
+        let base = loose.get(us[i].word).map_or(base, |t| base.pre_concat(*t));
         base.pre_translate(c.0 + p.dx, c.1 + p.dy).pre_rotate(p.rot).pre_scale(p.scale, p.scale).pre_translate(-c.0, -c.1)
     };
     let stroke = Stroke { width: spec.stroke_width as f32 * 2.0, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
     let b = l.bounds;
+    // Shows only the part already written. The edge leans like a pen stroke.
+    let pen = |i: usize, tr: Transform, w: u32, h: u32| -> Option<Mask> {
+        let d = poses[i].drawn;
+        if d >= 1.0 || poses[i].alpha <= 0.0 {
+            return None;
+        }
+        let (b, pad) = (us[i].path.bounds(), spec.stroke_width as f32 + spec.glow_radius as f32 * spec.glow.min(1.0) as f32 + 2.0);
+        let (lo, hi) = (b.left() - pad, b.right() + pad);
+        let lean = b.height() * 0.25;
+        let e = (hi - lo + lean * 2.0) * d - lean;
+        let mut p = PathBuilder::new();
+        let (t, u) = (b.top() - pad, b.bottom() + pad);
+        let at = |x: f32| if us[i].rtl { hi - x } else { lo + x };
+        p.move_to(at(-pad), t);
+        p.line_to(at(e + lean), t);
+        p.line_to(at(e - lean), u);
+        p.line_to(at(-pad), u);
+        p.close();
+        let mut m = Mask::new(w, h)?;
+        m.fill_path(&p.finish()?, FillRule::Winding, true, tr);
+        Some(m)
+    };
 
     if spec.box_opacity > 0.0 {
         let p = spec.box_padding as f32;
@@ -513,9 +567,10 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
             if poses[i].alpha > 0.0 {
                 let tr = place(i).post_translate(dx * k, dy * k).post_scale(0.5, 0.5);
                 let c = solid(color(col, poses[i].alpha));
-                s.fill_path(&us[i].path, &c, FillRule::Winding, tr, None);
+                let m = pen(i, place(i).post_scale(0.5, 0.5), sw, sh);
+                s.fill_path(&us[i].path, &c, FillRule::Winding, tr, m.as_ref());
                 if spec.stroke_width > 0.0 {
-                    s.stroke_path(&us[i].path, &c, &stroke, tr, None);
+                    s.stroke_path(&us[i].path, &c, &stroke, tr, m.as_ref());
                 }
             }
         }
@@ -544,17 +599,18 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
             for i in 0..n {
                 let col = Color::from_rgba(c[0] * sh, c[1] * sh, c[2] * sh, poses[i].alpha.clamp(0.0, 1.0)).unwrap();
                 let tr = place(i).post_translate(sx * d * f * k, sy * d * f * k);
+                let m = pen(i, tr, w, h);
                 if spec.stroke_width > 0.0 {
-                    pm.stroke_path(&us[i].path, &solid(col), &stroke, tr, None);
+                    pm.stroke_path(&us[i].path, &solid(col), &stroke, tr, m.as_ref());
                 }
-                pm.fill_path(&us[i].path, &solid(col), FillRule::Winding, tr, None);
+                pm.fill_path(&us[i].path, &solid(col), FillRule::Winding, tr, m.as_ref());
             }
         }
     }
     if spec.stroke_width > 0.0 {
         for i in 0..n {
             if poses[i].alpha > 0.0 {
-                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, poses[i].alpha)), &stroke, place(i), None);
+                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, poses[i].alpha)), &stroke, place(i), pen(i, place(i), w, h).as_ref());
             }
         }
     }
@@ -589,9 +645,9 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
                 None => solid(color(&spec.color, p.alpha)),
             }
         };
-        pm.fill_path(&us[i].path, &paint, FillRule::Winding, place(i), None);
+        pm.fill_path(&us[i].path, &paint, FillRule::Winding, place(i), pen(i, place(i), w, h).as_ref());
     }
-    for (a, p) in [(ai, pin), (ao, pout)] {
+    for (a, p) in [(ai, if appear { 1.0 } else { pin }), (ao, pout)] {
         if p >= 1.0 {
             continue;
         }
@@ -794,7 +850,7 @@ mod tests {
     fn every_animation_starts_hidden_and_ends_at_rest() {
         let still = { let s = spec("مرحبا Hi"); render(&s, &layout(&s, 1920.0), TPS, TPS * 3, 480, 270) };
         assert!(ink(&still) > 500);
-        for k in ["fade", "slide_up", "slide_down", "slide_side", "pop", "zoom", "typewriter", "blur", "spin", "drop", "wipe", "explode", "glitch"] {
+        for k in ["fade", "slide_up", "slide_down", "slide_side", "pop", "zoom", "typewriter", "blur", "spin", "drop", "wipe", "explode", "glitch", "write"] {
             for u in ["all", "word", "char"] {
                 let mut s = spec("مرحبا Hi");
                 s.anim_in = TextAnim { kind: k.into(), unit: u.into(), duration: TPS, ..Default::default() };

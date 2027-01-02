@@ -372,6 +372,15 @@ impl App {
                     let d = secs(p.duration());
                     span = if n == 1 { (d * 0.12 + 0.28, 0.0) } else { (0.1, d - 0.2) };
                 }
+                "lyrics" => {
+                    use mfx_core::lyrics as ly;
+                    let base = Project::new("s", Settings { width: 960, height: 540, ..Default::default() });
+                    let mut l = ly::parse("SAY IT / LOUD\n\nصوتك / أعلى");
+                    ly::spread(&mut l, from_secs(0.1), from_secs(3.4), &[])?;
+                    let plan = ly::plan(&base, &ly::LyricEdit { style: id.into(), lines: l, size: 1.5, ..Default::default() })?;
+                    p = mfx_core::commands::apply_all(&base, None, plan.commands)?.0;
+                    span = if n == 1 { (1.3, 0.0) } else { (0.0, 3.3) };
+                }
                 _ => bail!("unknown library"),
             }
             let bad = p.validate();

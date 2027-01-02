@@ -331,6 +331,9 @@ pub struct Clip {
     pub transform: Transform,
     #[serde(default = "normal")]
     pub blend: String,
+    /// How long the shutter is open, in frames. 0 is off and 0.5 is the usual film look.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub motion_blur: f64,
     #[serde(default)]
     pub effects: Vec<Effect>,
     #[serde(default)]
@@ -341,6 +344,9 @@ pub struct Clip {
     pub keyframes: Keyframes,
     #[serde(default)]
     pub audio: ClipAudio,
+}
+fn zero(v: &f64) -> bool {
+    *v == 0.0
 }
 fn normal() -> String {
     "normal".into()
@@ -363,6 +369,7 @@ impl Clip {
             content,
             transform: Default::default(),
             blend: normal(),
+            motion_blur: 0.0,
             effects: vec![],
             transition_in: None,
             transition_out: None,
@@ -549,6 +556,9 @@ pub struct Project {
     /// Human-readable log of applied AI operations.
     #[serde(default)]
     pub ai_operations: Vec<AiOperation>,
+    /// The lyric video request behind the "Lyrics" layers, so it can be changed and built again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lyrics: Option<Box<crate::lyrics::LyricEdit>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -583,6 +593,7 @@ impl Project {
             master_chain: vec![],
             export,
             ai_operations: vec![],
+            lyrics: None,
         }
     }
     pub fn duration(&self) -> Ticks {
@@ -728,7 +739,7 @@ pub struct Stop {
 #[serde(default)]
 pub struct TextAnim {
     /// none | fade | slide_up | slide_down | slide_side | pop | zoom | typewriter | blur | spin |
-    /// drop | wipe | explode | glitch
+    /// drop | wipe | explode | glitch | write
     pub kind: String,
     /// all | line | word | char
     pub unit: String,
@@ -795,6 +806,10 @@ pub struct TextSpec {
     /// Clip-local start time of each word; when present words light up in sync (lyrics).
     pub word_times: Vec<Ticks>,
     pub highlight_color: String,
+    /// What `word_times` do: light (words wait dimmed) | appear (each word enters by itself).
+    pub word_mode: String,
+    /// Hand-placed look: a small fixed tilt, shift and size for each word, 0..1.
+    pub scatter: f64,
 }
 impl Default for TextSpec {
     fn default() -> Self {
@@ -839,6 +854,8 @@ impl Default for TextSpec {
             loop_speed: 1.0,
             word_times: vec![],
             highlight_color: "#a78bfa".into(),
+            word_mode: "light".into(),
+            scatter: 0.0,
         }
     }
 }

@@ -6,6 +6,7 @@ pub mod ease;
 pub mod export;
 pub mod fonts;
 pub mod fx;
+pub mod lyrics;
 pub mod media;
 pub mod model;
 pub mod presets;

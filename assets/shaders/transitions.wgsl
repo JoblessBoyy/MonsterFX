@@ -68,3 +68,12 @@ let r = sin(P * PI) * radius * rpx(); var c = vec4f(0.0); for (var i = 0; i < 48
 let q = uv * asp() * size; let r = vec2f(1.0, 1.7320508); let a = (q - r * floor(q / r)) - r * 0.5; let q2 = q - r * 0.5; let b = (q2 - r * floor(q2 / r)) - r * 0.5; let g = select(b, a, dot(a, a) < dot(b, b)); let id = q - g; let t = sat1(P * 2.0 - id.x / (size * asp().x)); let h = max(abs(g.x), dot(abs(g), vec2f(0.5, 0.8660254))); return select(a_(uv), b_(uv), h < t * 0.51 && t > 0.0);
 //@ cube|Cube Turn|3D|medium||box,rotate
 let an = (P * P * (3.0 - 2.0 * P)) * PI * 0.5; let z0 = asp().x * 0.5; let q = (uv - 0.5) * asp(); let D = 1.6 + z0; let ro = vec3f(0.0, 0.0, -D - sin(P * PI) * 0.35); let rd = vec3f(q, 1.6); var best = vec4f(0.0, 0.0, 0.0, 1.0); var bt = 1e9; for (var i = 0; i < 2; i++) { let a = an - f32(i) * PI * 0.5; let n = vec3f(-sin(a), 0.0, -cos(a)); let x = vec3f(cos(a), 0.0, -sin(a)); let dn = dot(rd, n); if (dn < -1e-4) { let t = (z0 - dot(ro, n)) / dn; let p = ro + rd * t; let v = vec2f(dot(p, x), p.y) / asp() + 0.5; if (t > 0.0 && t < bt && inside(v) > 0.5) { bt = t; let c = select(b_(v), a_(v), i == 0); best = vec4f(c.rgb * (0.45 + 0.55 * abs(n.z)), c.a); } } } return best;
+//@ vertical_smear|Vertical Smear|Motion|medium||whip,stretch,curtain
+//# length_|Length|0.1|3|1.4
+let e = sin(P * PI); let l = length_ * e * e * 0.5; var c = vec4f(0.0); var w = 0.0; for (var i = 0; i < 32; i++) { let x = f32(i) / 31.0 - 0.5; let q = mirror(vec2f(uv.x, uv.y + x * l)); let g = 1.0 - abs(x) * 1.2; c += select(a_(q), b_(q), P + x * 0.08 > 0.5) * g; w += g; } return c / w;
+//@ spiral|Spiral|Motion|medium||twirl,vortex,swirl
+//# turns|Turns|0.2|4|1.2
+let e = P * P * (3.0 - 2.0 * P); let d = (uv - 0.5) * asp(); let f = sat1(1.15 - length(d)); var c = vec4f(0.0); for (var i = 0; i < 12; i++) { let j = (f32(i) / 11.0 - 0.5) * 0.12 * sin(P * PI); let qa = mirror((rot((e + j) * turns * TAU * f * f) * d) / asp() / (1.0 + e) + 0.5); let qb = mirror((rot((e - 1.0 + j) * turns * TAU * f * f) * d) / asp() / (2.0 - e) + 0.5); c += mix(a_(qa), b_(qb), smoothstep(0.35, 0.65, P)); } return c / 12.0;
+//@ negative_flash|Negative Flash|Light|light||invert,strobe,beat
+//# flashes|Flashes|1|6|2
+let c = select(a_(uv), b_(uv), P > 0.5); let on = step(0.5, fract(P * flashes)); return pre(mix(un(c), 1.0 - sat3(un(c)), on * step(P, 0.97)), c.a);

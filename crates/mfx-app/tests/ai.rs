@@ -349,3 +349,52 @@ fn stop_and_timeouts() {
     let (m, _) = ask(&a, "x", "ask", |q| q.connection = Some(c));
     assert!(m["text"].as_str().unwrap().contains("could not connect"), "{m}");
 }
+
+#[test]
+fn lyric_video_tools() {
+    use mfx_app::ai::{http::Call, tools::{for_mode, Session}};
+    let a = app("lyrics");
+    let clip = with_clip(&a);
+    let p = a.project().unwrap();
+    let mut s = Session { app: a.clone(), project: p.clone(), scope: None, selection: vec![], playhead: 0, commands: vec![], changes: vec![], tools: for_mode("typography"), images: false, share_names: true };
+    let run = |s: &mut Session, name: &str, args: Value| s.run(&Call { id: "1".into(), name: name.into(), args, extra: Default::default() }).map(|o| (o.value, o.image)).map_err(|e| e.to_string());
+    let e = run(&mut s, "build_lyric_edit", json!({"style": "red_flash"})).unwrap_err();
+    assert!(e.contains("give the lyrics"), "{e}");
+    let e = run(&mut s, "build_lyric_edit", json!({"lyrics": "one two", "word_times": "1"})).unwrap_err();
+    assert!(e.contains("2 words"), "{e}");
+    assert!(run(&mut s, "build_lyric_edit", json!({"lyrics": "one", "style": "nope"})).is_err());
+    let (v, _) = run(&mut s, "build_lyric_edit", json!({"lyrics": "HELLO WORLD\nمن اسوء الايام", "word_times": "0.5, 1, 2, 2.5, 3"})).unwrap();
+    assert_eq!((v["style"].as_str(), v["lines"].as_array().unwrap().len()), (Some("night_carnival"), 2));
+    let texts = |p: &mfx_core::model::Project| p.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| match &c.content { mfx_core::model::Content::Text { text } => Some((c.id.clone(), text.font_arabic.clone(), c.start)), _ => None }).collect::<Vec<_>>();
+    let first = texts(&s.project);
+    assert_eq!(first.len(), 2);
+    // A style by itself restyles every line and keeps the words and their times.
+    run(&mut s, "build_lyric_edit", json!({"style": "dark_streaks"})).unwrap();
+    let second = texts(&s.project);
+    assert!(second.len() == 2 && second.iter().all(|t| t.1 == second[0].1) && second[0].1 != first[0].1 && second[1].2 == first[1].2);
+    let (v, _) = run(&mut s, "inspect_project", json!({})).unwrap();
+    assert_eq!(v["lyric_video"]["lines"][0]["words"], json!([0.5, 1.0]));
+    let id = second[0].0.clone();
+    assert!(run(&mut s, "set_word_times", json!({"clip_id": id, "times": "0.6"})).is_err());
+    run(&mut s, "set_word_times", json!({"clip_id": id, "times": "0.6, 1.2", "appear": true})).unwrap();
+    run(&mut s, "set_motion_blur", json!({"clip_id": clip, "amount": 1})).unwrap();
+    run(&mut s, "set_parent", json!({"clip_id": id, "parent_id": clip})).unwrap();
+    run(&mut s, "group_layers", json!({"clip_ids": [clip], "name": "Base"})).unwrap();
+    let (v, _) = run(&mut s, "nest_clips", json!({"clip_ids": [clip], "name": "Comp"})).unwrap();
+    run(&mut s, "set_motion_blur", json!({"clip_id": v["clip_id"], "amount": 0.5})).unwrap();
+    // The same commands give the same result when replayed on the untouched project.
+    assert_eq!(texts(&mfx_core::commands::apply_all(&p, None, s.commands.clone()).unwrap().0), texts(&s.project));
+
+    let f = std::env::temp_dir().join(format!("mfx-look-{}.mp4", std::process::id()));
+    mfx_core::media::run("ffmpeg", &["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=320x180:d=2:r=30", "-pix_fmt", "yuv420p", f.to_str().unwrap()]).unwrap();
+    let m = mfx_core::media::probe(f.to_str().unwrap()).unwrap();
+    let mid = m.id.clone();
+    s.project = Arc::new({ let mut p = (*s.project).clone(); p.media.push(m); p });
+    let e = run(&mut s, "look_at_media", json!({"media_id": mid})).unwrap_err();
+    assert!(e.contains("not allowed sharing frames"), "{e}");
+    s.images = true;
+    let (v, image) = run(&mut s, "look_at_media", json!({"media_id": mid, "frames": 6})).unwrap();
+    assert!(v["stills"] == 6 && image.unwrap().starts_with(&[0xff, 0xd8]));
+    assert!(run(&mut s, "look_at_media", json!({"media_id": mid, "from": 5})).is_err());
+    let _ = std::fs::remove_file(f);
+}
