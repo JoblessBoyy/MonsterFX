@@ -635,6 +635,26 @@ fn colour_delay_shows_red_first() {
 }
 
 #[test]
+fn classical_arabic_rows_do_not_touch() {
+    use mfx_core::lyrics::{plan, LyricEdit};
+    let base = small(320, 180, 30);
+    let spacing = |font: &str| -> Vec<(bool, f64)> {
+        let o = LyricEdit { lines: lyric_lines(), font_arabic: font.into(), ..Default::default() };
+        let (n, _) = apply_all(&base, None, plan(&base, &o).unwrap().commands).unwrap();
+        n.tracks.iter().flat_map(|t| &t.clips).filter_map(|c| match &c.content {
+            Content::Text { text } => Some((text.text.chars().any(mfx_core::text::is_arabic), text.line_spacing)),
+            _ => None,
+        }).collect()
+    };
+    let (amiri, lalezar) = (spacing("Amiri"), spacing("Lalezar"));
+    assert!(amiri.iter().any(|x| x.0) && amiri.iter().any(|x| !x.0));
+    for (a, l) in amiri.iter().zip(&lalezar) {
+        assert!(if a.0 { a.1 >= 1.3 } else { a.1 == l.1 }, "{a:?} {l:?}");
+        assert!(l.1 < 1.0);
+    }
+}
+
+#[test]
 fn lyric_templates_keep_their_lyrics() {
     let l: Vec<_> = mfx_core::presets::templates().into_iter().filter(|t| t.category == "Lyric videos").collect();
     assert_eq!(l.len(), 2 * mfx_core::lyrics::STYLES.len());

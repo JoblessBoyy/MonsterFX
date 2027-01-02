@@ -561,6 +561,10 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
         for (k, f) in [("font_arabic", &o.font_arabic), ("font_latin", &o.font_latin)] {
             if !f.is_empty() { v[k] = f.clone().into(); }
         }
+        if arabic && ["Amiri", "Noto Naskh Arabic"].contains(&v["font_arabic"].as_str().unwrap_or("")) {
+            // Classical letters reach far above and below the line; tight rows would run into each other.
+            v["line_spacing"] = v["line_spacing"].as_f64().unwrap_or(1.0).max(1.3).into();
+        }
         let spec: TextSpec = serde_json::from_value(v)?;
         let mut c = Clip::new(Content::Text { text: Box::new(spec) }, &l.text.chars().take(24).collect::<String>(), l.start, dur);
         // Words drift with the picture, a little slower than it.
