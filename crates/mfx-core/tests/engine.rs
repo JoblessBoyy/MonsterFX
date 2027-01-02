@@ -691,3 +691,16 @@ fn every_animation_takes_keyframes() {
     assert_eq!(get(&q).keyframes["text.in"].last().unwrap().t, TPS * 2);
     assert!(run(&q, vec![json!({"op": "patch_clip", "id": id, "patch": {"content": {"text": {"anim_in": {"kind": "nope"}}}}})]).is_err());
 }
+
+#[test]
+fn many_renderers_can_start_at_once() {
+    let mut p = small(64, 36, 30);
+    p.settings.background = "#ff0000".into();
+    for _ in 0..3 {
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| assert!(px(&renderer().frame(&p, 0, Opts { w: 64, h: 36, ..Default::default() }).unwrap(), 0.5, 0.5)[0] > 250));
+            }
+        });
+    }
+}

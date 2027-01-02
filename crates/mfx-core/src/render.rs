@@ -105,6 +105,9 @@ impl Renderer {
             "dx12" => wgpu::Backends::DX12,
             _ => wgpu::Backends::PRIMARY,
         };
+        // One at a time: graphics drivers are not reliable when several devices start at once.
+        static START: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _turn = START.lock().unwrap_or_else(|e| e.into_inner());
         let inst = wgpu::Instance::new(&wgpu::InstanceDescriptor { backends, ..Default::default() });
         let ask = |fallback| {
             pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, force_fallback_adapter: fallback, compatible_surface: None }))
