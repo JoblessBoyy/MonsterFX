@@ -779,7 +779,9 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Opti
         LinearGradient::new(Point::from_xy(-dx * r, -dy * r), Point::from_xy(dx * r, dy * r), stops, SpreadMode::Pad, Transform::identity())
     };
     // Depth, outline and fill of some letters. `last` moves them onto a smaller picture.
-    let body = |pm: &mut Pixmap, which: &[usize], last: Transform| {
+    let body = |pm: &mut Pixmap, which: &[usize], last: Transform, whole_picture: bool| {
+        // A letter on its own picture is drawn solid and faded as a whole, so nothing shows through.
+        let alpha = |i: usize| if whole_picture { 1.0 } else { poses[i].alpha };
         let (w, h) = (pm.width(), pm.height());
     if spec.extrude > 0.0 {
         let d = spec.extrude as f32;
@@ -790,7 +792,7 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Opti
             let f = s as f32 / steps as f32;
             let sh = 1.0 - 0.55 * f; // darker towards the back
             for &i in which {
-                let col = Color::from_rgba(c[0] * sh, c[1] * sh, c[2] * sh, poses[i].alpha.clamp(0.0, 1.0)).unwrap();
+                let col = Color::from_rgba(c[0] * sh, c[1] * sh, c[2] * sh, alpha(i).clamp(0.0, 1.0)).unwrap();
                 let tr = place(i).post_translate(sx * d * f * k, sy * d * f * k).post_concat(last);
                 let m = pen(i, tr, w, h);
                 if spec.stroke_width > 0.0 {
@@ -802,13 +804,13 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Opti
     }
     if spec.stroke_width > 0.0 {
         for &i in which {
-            if poses[i].alpha > 0.0 {
-                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, poses[i].alpha)), &stroke, place(i).post_concat(last), pen(i, place(i).post_concat(last), w, h).as_ref());
+            if alpha(i) > 0.0 {
+                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, alpha(i))), &stroke, place(i).post_concat(last), pen(i, place(i).post_concat(last), w, h).as_ref());
             }
         }
     }
     for &i in which {
-        let p = poses[i];
+        let p = Pose { alpha: alpha(i), ..poses[i] };
         if p.alpha <= 0.0 {
             continue;
         }
@@ -829,9 +831,9 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Opti
         pm.fill_path(&us[i].path, &paint, FillRule::Winding, place(i).post_concat(last), pen(i, place(i).post_concat(last), w, h).as_ref());
     }
     };
-    let special = |i: &usize| poses[*i].bx.max(poses[*i].by) * k >= 0.6 || poses[*i].tear * k >= 0.6;
+    let special = |i: &usize| poses[*i].bx.max(poses[*i].by) * k >= 0.6 || poses[*i].tear * k >= 0.6 || (poses[*i].alpha < 1.0 && (spec.extrude > 0.0 || spec.stroke_width > 0.0));
     let (odd, plain): (Vec<usize>, Vec<usize>) = (0..n).filter(|&i| poses[i].alpha > 0.0).partition(special);
-    body(&mut pm, &plain, Transform::identity());
+    body(&mut pm, &plain, Transform::identity(), false);
     for i in odd {
         let p = poses[i];
         let (rx, ry) = (p.bx * k * 0.5, p.by * k * 0.5);
@@ -847,12 +849,12 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Opti
             continue;
         }
         let Some(mut s) = Pixmap::new(((x1 - x0) / qx).ceil() as u32, ((y1 - y0) / qy).ceil() as u32) else { continue };
-        body(&mut s, &[i], Transform::from_translate(-x0, -y0).post_scale(1.0 / qx, 1.0 / qy));
+        body(&mut s, &[i], Transform::from_translate(-x0, -y0).post_scale(1.0 / qx, 1.0 / qy), true);
         if p.tear > 0.0 {
             rip(&mut s, p.tear * k, k, (i as u32) * 7 + (t * 10.0) as u32 * 1000);
         }
         box_blur(&mut s, (rx / qx).round() as usize, (ry / qy).round() as usize);
-        pm.draw_pixmap(0, 0, s.as_ref(), &PixmapPaint { quality: if qx * qy > 1.0 { tiny_skia::FilterQuality::Bilinear } else { tiny_skia::FilterQuality::Nearest }, ..Default::default() }, Transform::from_row(qx, 0.0, 0.0, qy, x0, y0), None);
+        pm.draw_pixmap(0, 0, s.as_ref(), &PixmapPaint { opacity: p.alpha.clamp(0.0, 1.0), quality: if qx * qy > 1.0 { tiny_skia::FilterQuality::Bilinear } else { tiny_skia::FilterQuality::Nearest }, ..Default::default() }, Transform::from_row(qx, 0.0, 0.0, qy, x0, y0), None);
     }
     for (a, p) in [(ai, if appear { 1.0 } else { pin }), (ao, pout)] {
         if p >= 1.0 {
