@@ -9,6 +9,7 @@ use mfx_core::model::*;
 use mfx_core::render::{Image, Opts, Renderer};
 use mfx_core::time::*;
 use mfx_core::{export, presets, store};
+use serde_json::json;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -645,4 +646,48 @@ fn lyric_templates_keep_their_lyrics() {
         let plan = mfx_core::lyrics::plan(&p, ly).unwrap();
         assert_eq!(apply_all(&p, None, plan.commands).unwrap().0.tracks.len(), p.tracks.len());
     }
+}
+
+#[test]
+fn every_animation_takes_keyframes() {
+    let text = TextSpec { text: "HELLO".into(), size: 200.0, anim_in: TextAnim { kind: "swoop".into(), unit: "char".into(), duration: TPS, ..Default::default() }, anim_out: TextAnim { kind: "fade".into(), unit: "all".into(), duration: TPS / 2, ..Default::default() }, ..Default::default() };
+    let mut c = Clip::new(Content::Text { text: Box::new(text) }, "t", 0, TPS * 4);
+    c.transition_in = Some(Transition { kind: "claw_rip".into(), duration: TPS / 2, params: Default::default() });
+    let id = c.id.clone();
+    let p = Project::new("k", Settings { width: 320, height: 180, ..Default::default() });
+    let run = |p: &Project, v: Vec<serde_json::Value>| apply_all(p, None, v.into_iter().map(|x| serde_json::from_value(x).unwrap()).collect()).map(|x| x.0);
+    let p = run(&p, vec![json!({"op": "add_clip", "clip": c}), json!({"op": "animation_keys", "clip_id": id, "on": true})]).unwrap();
+    let get = |p: &Project| p.tracks[0].clips[0].clone();
+    let at = |p: &Project, k: &str| get(p).keyframes.get(k).map(|l| l.iter().map(|k| k.t).collect::<Vec<_>>()).unwrap_or_default();
+    assert_eq!((at(&p, "text.in"), at(&p, "text.out"), at(&p, "in.progress")), (vec![0, TPS], vec![TPS * 7 / 2, TPS * 4], vec![0, TPS / 2]));
+    // Keyframes look exactly like the automatic animation they replace.
+    let auto = run(&p, vec![json!({"op": "animation_keys", "clip_id": id, "on": false})]).unwrap();
+    assert!(get(&auto).keyframes.is_empty());
+    let mut r = Renderer::new(Arc::new(FramePool::default()), "auto").unwrap();
+    for t in [TPS / 5, TPS / 2, TPS * 15 / 4] {
+        let o = || Opts { w: 160, h: 90, ..Default::default() };
+        assert_eq!(r.frame(&p, t, o()).unwrap().rgba, r.frame(&auto, t, o()).unwrap().rgba);
+    }
+    // Moving the last keyframe makes the entrance longer; the length slider moves the keyframe.
+    let q = run(&p, vec![json!({"op": "remove_keyframe", "clip_id": id, "prop": "text.in", "t": TPS}), json!({"op": "set_keyframe", "clip_id": id, "prop": "text.in", "t": TPS * 2, "v": 1.0, "ease": "bounce"})]).unwrap();
+    assert!(matches!(&get(&q).content, Content::Text { text } if text.anim_in.duration == TPS * 2));
+    let q = run(&q, vec![json!({"op": "patch_clip", "id": id, "patch": {"content": {"text": {"anim_in": {"duration": TPS}}}}})]).unwrap();
+    assert_eq!(at(&q, "text.in"), vec![0, TPS]);
+    // Trimming keeps the exit at the end and the entrance at the start.
+    let q = run(&q, vec![json!({"op": "trim_clip", "id": id, "edge": "end", "t": TPS * 3})]).unwrap();
+    assert_eq!((at(&q, "text.in"), at(&q, "text.out")), (vec![0, TPS], vec![TPS * 5 / 2, TPS * 3]));
+    // Numbers of the title and the transition too; anything else is refused.
+    let q = run(&q, vec![json!({"op": "set_keyframe", "clip_id": id, "prop": "text.size", "t": 0, "v": 9999.0}), json!({"op": "set_keyframe", "clip_id": id, "prop": "in.angle", "t": 0, "v": 10.0})]).unwrap();
+    assert_eq!(get(&q).keyframes["text.size"][0].v, 2000.0);
+    for bad in ["text.nope", "overlay.size", "out.progress", "in.nope"] {
+        assert!(run(&q, vec![json!({"op": "set_keyframe", "clip_id": id, "prop": bad, "t": 0, "v": 1.0})]).is_err(), "{bad}");
+    }
+    // Keyframes go with what they move.
+    let q = run(&q, vec![json!({"op": "set_transition", "clip_id": id, "edge": "start", "transition": null}), json!({"op": "patch_clip", "id": id, "patch": {"content": {"text": {"anim_out": {"kind": "none"}}}}})]).unwrap();
+    assert_eq!(get(&q).keyframes.keys().collect::<Vec<_>>(), ["text.in", "text.size"]);
+    // Timed words: one pair each, following new times.
+    let w = json!({"content": {"text": {"text": "ONE TWO", "word_mode": "appear", "word_times": [0, TPS]}}});
+    let q = run(&q, vec![json!({"op": "patch_clip", "id": id, "patch": w})]).unwrap();
+    assert_eq!(get(&q).keyframes["text.in"].last().unwrap().t, TPS * 2);
+    assert!(run(&q, vec![json!({"op": "patch_clip", "id": id, "patch": {"content": {"text": {"anim_in": {"kind": "nope"}}}}})]).is_err());
 }

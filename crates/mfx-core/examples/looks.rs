@@ -8,7 +8,7 @@ use mfx_core::lyrics;
 use mfx_core::media::FramePool;
 use mfx_core::model::*;
 use mfx_core::render::{encode_jpeg, Image, Opts, Renderer};
-use mfx_core::time::{from_secs, Fps};
+use mfx_core::time::{from_secs, Fps, TPS};
 use std::sync::Arc;
 
 fn sheet(v: &[Image], cols: usize) -> Image {
@@ -39,6 +39,25 @@ fn main() -> anyhow::Result<()> {
             let (from, step) = (num(3, 0.1), num(4, 0.25));
             for i in 0..30 {
                 v.push(r.frame(&p, from_secs(from + i as f64 * step), Opts { w: 400, h: 226, ..Default::default() })?);
+            }
+        } else if a[1] == "text" {
+            // Ten moments of one text animation, in English and Arabic.
+            let of = |k: &str, out: bool| -> anyhow::Result<Project> {
+                let mut p = Project::new("t", Settings { width: 960, height: 540, background: "#101014".into(), ..Default::default() });
+                for (s, y) in [("EXAMPLE", -0.2), ("مثال جميل", 0.22)] {
+                    let mut t = TextSpec { text: s.into(), font_latin: "Bebas Neue".into(), size: 300.0, glow: 0.5, ..Default::default() };
+                    if mfx_core::text::ANIMS.contains(&k) { let x = TextAnim { kind: k.into(), unit: "char".into(), duration: TPS, ..Default::default() }; if out { t.anim_out = x } else { t.anim_in = x } } else { t.anim_loop = k.into() }
+                    let mut c = Clip::new(Content::Text { text: Box::new(t) }, "", 0, TPS * 2);
+                    c.transform.y = y;
+                    p.tracks.insert(0, Track::new(TrackKind::Text, "T"));
+                    p.tracks[0].clips.push(c);
+                }
+                Ok(p)
+            };
+            let out = a.get(3).is_some_and(|x| x == "out");
+            let p = of(id, out)?;
+            for i in 0..10 {
+                v.push(r.frame(&p, from_secs(if out { 1.0 } else { 0.0 } + 0.04 + i as f64 * 0.095), Opts { w: 200, h: 112, ..Default::default() })?);
             }
         } else if a[1] == "template" {
             let p = mfx_core::presets::template(id)?;

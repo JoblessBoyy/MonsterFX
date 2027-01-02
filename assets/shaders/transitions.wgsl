@@ -77,3 +77,8 @@ let e = P * P * (3.0 - 2.0 * P); let d = (uv - 0.5) * asp(); let f = sat1(1.15 -
 //@ negative_flash|Negative Flash|Light|light||invert,strobe,beat
 //# flashes|Flashes|1|6|2
 let c = select(a_(uv), b_(uv), P > 0.5); let on = step(0.5, fract(P * flashes)); return pre(mix(un(c), 1.0 - sat3(un(c)), on * step(P, 0.97)), c.a);
+//@ claw_rip|Claw Rip|Glitch|medium||monster,slash,tear,scratch
+//# color|Glow|color|#a855f7
+//# angle|Angle|-90|90|28
+//# rough|Roughness|0|1|0.5
+let p = (uv - 0.5) * asp(); let q = rot(angle * PI / 180.0) * p; var m = 0.0; var e = 0.0; for (var i = 0; i < 7; i++) { let n = f32(i) - 3.0; let go = sat1(P * 2.6 - abs(n) * 0.13 - 0.05); let y1 = -1.3 + 2.8 * go; let wide = 0.006 + 0.19 * pow(sat1(P * 1.5 - 0.42), 2.0); let x0 = n * 0.27 + 0.05 * sin(q.y * 2.5 + n) + (noise(vec2f(q.y * 16.0, n * 9.0)) - 0.5) * 0.05 * rough + (noise(vec2f(q.y * 70.0, n * 5.0)) - 0.5) * 0.018 * rough; let w = wide * smoothstep(0.0, 0.5, y1 - q.y); let d = abs(q.x - x0) - w; let on = step(q.y, y1); m = max(m, on * smoothstep(0.003, -0.003, d)); e = max(e, on * exp(-max(d, 0.0) * 42.0) * step(0.0, d)); } m = max(m, smoothstep(0.86, 1.0, P)); let shade = 1.0 - 0.35 * e; let c = mix(a_(uv) * vec4f(vec3f(shade), 1.0), b_(uv), m); let g = e * (1.0 - m) * sin(sat1(P * 1.15) * PI); return vec4f(c.rgb + color * g * 1.3, max(c.a, sat1(g)));

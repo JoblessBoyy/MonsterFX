@@ -6,7 +6,9 @@
   import { rpc, shell } from '../lib/rpc'
   import type { Clip } from '../lib/types'
   import Icon from './Icon.svelte'
+  import * as ly from '../lib/layers.svelte'
   import Num from './Num.svelte'
+  import KNum from './KNum.svelte'
   import Section from './Section.svelte'
   import Params from './Params.svelte'
   import EffectStack from './EffectStack.svelte'
@@ -28,6 +30,9 @@
     st.live('p:' + Object.keys(props) + many.map((x) => x.id), cmds, label)
   }
   function key(...ps: string[]) { if (!c) return; const on = !near(c, ps[0]); void st.edit(ps.map((p) => (on ? { op: 'set_keyframe', clip_id: c!.id, prop: p, t: at, v: val(c!, p), ease: 'ease_in_out' } : { op: 'remove_keyframe', clip_id: c!.id, prop: p, t: near(c!, p)?.t ?? 0 }))) }
+  /** Keyframes of an overlay or transition under the plain names of its parameters. */
+  const keysIn = (c: Clip, w: string) => Object.fromEntries(Object.entries(c.keyframes ?? {}).filter(([p]) => p.startsWith(w + '.')).map(([p, k]) => [p.slice(w.length + 1), k]))
+  const putIn = (c: Clip, p: string, v: any) => ly.put(c, { id: p, name: '', unit: '', parts: typeof v === 'number' ? [{ p } as ly.Part] : [] }, { [p]: v })
   const patchAll = (patch: any, label: string, k?: string) => (k ? st.live(k + many.map((x) => x.id), many.map((x) => ({ op: 'patch_clip', id: x.id, patch })), label) : void st.edit(many.map((x) => ({ op: 'patch_clip', id: x.id, patch })), label))
   let lockScale = $state(true)
   const pro = $derived(S.mode === 'professional'), easy = $derived(S.mode === 'easy')
@@ -45,7 +50,7 @@
     <div class="tabs" role="tablist">{#each tabs as [id, l]}<button role="tab" aria-selected={S.tab === id} class:on={S.tab === id} onclick={() => (S.tab = id)}>{T(l)}{#if id === 'effects' && c.effects.length}<i>{c.effects.length}</i>{/if}</button>{/each}</div>
     <div class="scroll grow">
       {#if S.tab === 'text' && c.content.type === 'text'}
-        {#key c.id}<TextEdit text={c.content.text} duration={c.duration} start={c.start} onchange={(p) => st.patchClip(c, { content: { text: p } }, 'Change title', 'text:' + Object.keys(p))} onend={st.seal} />{/key}
+        {#key c.id}<TextEdit clip={c} />{/key}
         <div style="padding:12px" class="row wrap"><button class="btn" onclick={() => st.savePreset('text', c.content.text, c.name)}><Icon n="star" />{T('Save as preset')}</button><button class="btn quiet" onclick={() => (S.ws = 'typography')}>{T('Open Typography Studio')}</button></div>
       {:else if S.tab === 'clip'}
         {#if vis && c.content.type !== 'adjustment'}
@@ -67,7 +72,7 @@
         {#if c.content.type === 'overlay'}{@const d = st.def('overlay', c.content.overlay_id)}{#if d}<Section title={N(d.name)}>
           {#snippet side()}<button class="ib sm" title={T('Save as preset')} aria-label={T('Save as preset')} onclick={() => st.savePreset('overlay', { content: c.content, blend: c.blend }, N(d.name))}><Icon n="star" s={14} /></button>{/snippet}
           {#if d.presets.length}<div class="row wrap" style="gap:4px">{#each d.presets as p}<button class="chip" onclick={() => st.patchClip(c, { content: { params: p.params } }, 'Overlay preset')}>{N(p.name)}</button>{/each}</div>{/if}
-          <Params def={d} params={c.content.params} onchange={(p, v) => st.patchClip(c, { content: { params: { [p]: v } } }, 'Change overlay', 'ov:' + p)} onend={st.seal} />
+          <Params def={d} params={c.content.params} keyframes={keysIn(c, 'overlay')} {at} onchange={(p, v) => putIn(c, 'overlay.' + p, v)} onend={st.seal} onkey={easy ? undefined : (p) => void ly.toggleKey(c, ly.single(c, 'overlay.' + p))} />
           <Num label={T('Speed')} value={c.speed} min={0.05} max={20} soft={[0.1, 4]} unit="×" def={1} oninput={(v) => st.live('os:' + c.id, { op: 'set_speed', id: c.id, speed: v }, 'Speed')} onend={st.seal} /><p class="dim sm">{T('Overlays are generated, so they loop for as long as the clip lasts.')}</p></Section>{/if}{/if}
         {#if c.content.type === 'solid'}<Section title={T('Colour')}><label class="row"><input type="color" value={c.content.color} oninput={(e) => st.patchClip(c, { content: { color: e.currentTarget.value } }, 'Colour', 'solid')} onchange={st.seal} /><span class="num sm">{c.content.color}</span></label></Section>{/if}
         {#if vis}<Section title={T('Blend')} open={c.blend !== 'normal' || pro}><select class="in" aria-label={T('Blend mode')} value={c.blend} onchange={(e) => patchAll({ blend: e.currentTarget.value }, 'Blend mode')}>{#each S.boot.blend_modes as b}<option value={b}>{N(b)}</option>{/each}</select>
@@ -76,7 +81,7 @@
             {#each [['start', c.transition_in, 'At the start'], ['end', c.transition_out, 'At the end']] as const as [edge, tr, l]}
               {#if tr}{@const d = st.def('transition', tr.kind)}<div class="tr"><div class="row"><b class="cut grow">{d ? N(d.name) : tr.kind}</b><span class="dim sm">{T(l)}</span><button class="ib sm" aria-label={T('Remove')} onclick={() => st.edit({ op: 'set_transition', clip_id: c.id, edge, transition: null })}><Icon n="x" s={13} /></button></div>
                 <Num label={T('Length')} value={secs(tr.duration)} min={0.04} max={20} soft={[0.1, 3]} unit="s" def={0.6} oninput={(v) => st.live('td:' + c.id + edge, { op: 'set_transition', clip_id: c.id, edge, transition: { ...tr, duration: Math.min(c.duration, ticks(v)) } }, 'Transition length')} onend={st.seal} />
-                {#if d && !easy}<Params def={d} params={tr.params} onchange={(p, v) => st.live('tp:' + c.id + edge + p, { op: 'set_transition', clip_id: c.id, edge, transition: { ...tr, params: { ...tr.params, [p]: v } } }, 'Transition')} onend={st.seal} />{/if}</div>{/if}
+                {#if d && !easy}{@const w = edge === 'start' ? 'in' : 'out'}<KNum clip={c} prop={w + '.progress'} label={T('Progress')} scale={100} unit="%" /><Params def={d} params={tr?.params ?? {}} keyframes={keysIn(c, w)} {at} onchange={(p, v) => putIn(c, `${w}.${p}`, v)} onend={st.seal} onkey={(p) => void ly.toggleKey(c, ly.single(c, `${w}.${p}`))} />{/if}</div>{/if}
             {/each}
             {#if !c.transition_in && !c.transition_out}<button class="btn" onclick={() => { S.left = 'transitions'; S.ws = 'edit' }}><Icon n="swap" />{T('Choose a transition')}</button>{/if}</Section>{/if}
         <Section title={T('Timing')} open={!vis || !!c.speed_ramp?.length || c.speed !== 1}>
@@ -85,7 +90,7 @@
             <div class="row wrap"><button class="btn sm" onclick={() => (S.modal = 'speed')}><Icon n="clock" />{T('Speed ramp')}</button><button class="btn sm" class:on={c.reverse} aria-pressed={c.reverse} onclick={st.reverse}>{T('Reverse')}</button></div>
             {#if snd}<label class="check sm"><input type="checkbox" checked={c.audio.keep_pitch} onchange={(e) => patchAll({ audio: { keep_pitch: e.currentTarget.checked } }, 'Pitch')} />{T('Keep the pitch when speed changes')}</label>{/if}{/if}
         </Section>
-        {#if Object.keys(c.keyframes ?? {}).length}<Section title={T('Keyframes')}>{#each Object.entries(c.keyframes!) as [p, k] (p)}{@const r = S.boot.clip_props.find((x: any) => x[0] === p)}{#if k.length}<KeyGraph clip={c} prop={p} keys={k} min={r[1]} max={r[2]} label={N(p)} />{/if}{/each}</Section>{/if}
+        {#if Object.keys(c.keyframes ?? {}).length}<Section title={T('Keyframes')}>{#each Object.entries(c.keyframes!) as [p, k] (p)}{@const r = ly.range(c, p)}{#if k.length}<KeyGraph clip={c} prop={p} keys={k} min={r[0]} max={r[1]} label={p.includes('.') ? ly.nameOf(c, p) : N(p)} />{/if}{/each}</Section>{/if}
         {#if m && !easy}<Section title={T('File')} open={false}><div class="sm mut ltr path">{m.path}</div><div class="row wrap"><span class="chip num">{m.codec}</span>{#if m.width}<span class="chip num">{m.width}×{m.height}</span>{/if}{#if m.fps && m.kind === 'video'}<span class="chip num">{+st.fpsOf(m.fps).toFixed(3)} fps</span>{/if}</div><button class="btn sm" onclick={() => shell.reveal(m.path)}>{T('Show file')}</button></Section>{/if}
       {:else if S.tab === 'effects'}
         <div class="pad"><div class="row"><button class="btn grow" onclick={() => { S.left = 'effects'; S.ws = 'edit' }}><Icon n="plus" s={14} />{T('Add effect')}</button><button class="btn quiet" disabled={!c.effects.length} onclick={() => st.savePreset('stack', c.effects, c.name)}>{T('Save look')}</button></div>

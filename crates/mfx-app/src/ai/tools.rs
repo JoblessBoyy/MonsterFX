@@ -87,7 +87,7 @@ pub fn all() -> Vec<(Tool, bool)> {
         t("group_layers", true, "Put the layers that hold these clips into a named folder.", &["clip_ids! strings - Clip ids", "name! string - Folder name"]),
         t("nest_clips", true, "Turn clips into one compound clip.", &["clip_ids! strings - Clip ids", "name! string - Name"]),
         t("add_overlay", true, "Add an overlay such as smoke, dust or light leaks.", &["overlay! string - Overlay id", "start! number|0..100000 - Seconds", "duration! number|0.1..100000 - Seconds", "opacity number|0..1 - Opacity", "blend string - Blend mode", "params object - Parameter values"]),
-        t("create_keyframe", true, "Animate a clip property or an effect parameter.", &["clip_id! string - Clip id", "effect_id string - For effect parameters", "property! string - x, y, scale_x, scale_y, rotation, opacity, volume, pan, crop_*, intensity or an effect parameter", "time! number|0..100000 - Timeline seconds", "value! number - Value", "ease string|linear,hold,ease_in,ease_out,ease_in_out,back,bounce,elastic - Curve to the next keyframe"]),
+        t("create_keyframe", true, "Animate a clip property or an effect parameter.", &["clip_id! string - Clip id", "effect_id string - For effect parameters", "property! string - x, y, scale_x, scale_y, rotation, opacity, volume, pan, crop_*, intensity or an effect parameter. Animations: text.in and text.out (progress 0 to 1 of a title's entrance and exit), in.progress and out.progress (transitions). Also text.size, text.letter_spacing, text.glow, text.stroke_width, text.lens, text.scatter, text.loop_amount and other title numbers, overlay.<parameter>, in.<parameter>, out.<parameter>", "time! number|0..100000 - Timeline seconds", "value! number - Value", "ease string|linear,hold,ease_in,ease_out,ease_in_out,back,bounce,elastic - Curve to the next keyframe"]),
         t("add_timeline_marker", true, "Add a marker.", &["time! number|0..100000 - Seconds", "label string - Name"]),
         t("update_color_grade", true, "Basic colour correction on a clip. Repeated calls adjust the same controls.", &["clip_id! string - Clip id", "exposure number|-4..4 - Stops", "contrast number|-1..1 - Contrast", "highlights number|-1..1 - Highlights", "shadows number|-1..1 - Shadows", "temperature number|-1..1 - Cool to warm", "tint number|-1..1 - Green to magenta", "saturation number|0..3 - 1 is unchanged", "vibrance number|-1..1 - Vibrance"]),
         t("update_clip_audio", true, "Volume, fades and ducking of a clip.", &["clip_id! string - Clip id", "volume number|-60..24 - dB", "fade_in number|0..60 - Seconds", "fade_out number|0..60 - Seconds", "muted boolean - Mute", "duck number|-40..0 - Lower by this many dB under other sound"]),
@@ -491,7 +491,7 @@ impl Session {
             }
             "add_transition" => {
                 let c = self.clip(a)?;
-                self.edit(vec![Command::SetTransition { clip_id: c.id.clone(), edge: Edge::Start, transition: Some(Transition { kind: a["transition"].as_str().unwrap_or("").into(), duration: from_secs(num(a, "duration").unwrap_or(0.6)), params: Default::default() }) }])?;
+                self.edit(vec![Command::SetTransition { clip_id: c.id.clone(), edge: Edge::Start, transition: Some(Transition { kind: a["transition"].as_str().unwrap_or("").into(), duration: from_secs(num(a, "duration").unwrap_or(0.6)), params: Default::default() }) }, Command::AnimationKeys { clip_id: c.id.clone(), part: Some("in".into()), on: true }])?;
                 let joined = self.tracks().iter().any(|t| t.clips.iter().any(|x| x.end() == c.start && t.clips.iter().any(|y| y.id == c.id)));
                 ok(json!({"ok": true, "note": (!joined).then_some("No clip touches the start of this one, so the transition fades in from nothing.")}))
             }
@@ -605,6 +605,7 @@ impl Session {
                         let mut c = Clip::new(Content::Text { text: Box::new(spec) }, &label, fps.snap(from_secs(num(a, "start").unwrap_or(0.0))), fps.snap(from_secs(num(a, "duration").unwrap_or(4.0))).max(fps.frame_len()));
                         c.transform.y = num(a, "y").unwrap_or(0.0);
                         let cid = c.id.clone();
+                        mfx_core::commands::key_animations(&mut c, None, true);
                         self.edit(vec![Command::AddClip { track_id: None, clip: c, mode: Place::Free }])?;
                         ok(json!({"clip_id": cid}))
                     }

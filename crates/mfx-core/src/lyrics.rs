@@ -58,6 +58,7 @@ pub const STYLES: &[StyleInfo] = &[
     StyleInfo { id: "red_flash", name: "Red Flash", description: "Small glowing words over red shapes, with negative flashes, focus hits, shake and a choppy 18 frames per second." },
     StyleInfo { id: "collage_monitor", name: "Collage Monitor", description: "Outlined words slam onto bright storybook scenes inside an old computer screen." },
     StyleInfo { id: "color_whip", name: "Color Whip", description: "Words light up red, then yellow, then white as their colors arrive one after another. Tilted lines whip up and down with a bounce, bursts of light and faded echoes of the line before." },
+    StyleInfo { id: "torn_type", name: "Torn Type", description: "Heavy outlined letters grow from the line on lit paper, throw a large shadow on the wall and rip along their edges. Some lines are slammed at the screen." },
 ];
 
 fn words(s: &str) -> Vec<&str> {
@@ -257,6 +258,8 @@ struct Look {
     tilt: f64,
     /// Some lines leave a faded copy behind the next.
     ghosts: bool,
+    /// Every third line is thrown at the screen.
+    slams: bool,
     /// How one scene becomes the next.
     change: Option<(&'static str, f64)>,
     front: Vec<(&'static str, &'static str, Value, f64)>,
@@ -286,6 +289,7 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
                 treat: vec![fx("saturation", json!({"amount": 0.4})), fx("exposure", json!({"stops": -1.4})), fx("split_toning", json!({"shadow": "#0d2a36", "highlight": "#a9c6cc", "amount": 0.55}))],
                 tilt: 0.0,
                 ghosts: false,
+                slams: false,
                 change: None,
                 front: vec![("stock_branches", "normal", json!({}), 0.95)],
                 top: vec![("film_hairlines", "screen", json!({}), 0.9), ("film_gate", "normal", json!({}), 1.0)],
@@ -303,6 +307,7 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             treat: vec![fx("saturation", json!({"amount": 0.25})), fx("exposure", json!({"stops": -1.8})), fx("contrast", json!({"amount": 0.25}))],
             tilt: 0.0,
             ghosts: false,
+            slams: false,
             change: Some(("spiral", 0.3)),
             front: vec![("dust_motes", "screen", json!({}), 0.7)],
             top: vec![("film_hairlines", "screen", json!({"amount": 0.25, "specks": 0.8}), 0.7)],
@@ -323,6 +328,7 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             treat: vec![fx("duotone", json!({})), fx("contrast", json!({"amount": 0.4}))],
             tilt: 0.0,
             ghosts: false,
+            slams: false,
             change: Some(("negative_flash", 0.22)),
             front: vec![("film_hairlines", "screen", json!({"amount": 0.3, "specks": 0.9}), 0.8)],
             top: vec![],
@@ -343,6 +349,7 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
             treat: vec![fx("vibrance", json!({"amount": 0.7})), fx("contrast", json!({"amount": 0.15}))],
             tilt: 0.0,
             ghosts: false,
+            slams: false,
             change: Some(("zoom_through", 0.25)),
             front: vec![],
             top: vec![("stock_monitor", "normal", json!({}), 1.0)],
@@ -372,6 +379,7 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
                 treat: vec![fx("saturation", json!({"amount": 0.35})), fx("exposure", json!({"stops": -1.6})), fx("contrast", json!({"amount": 0.3}))],
                 tilt: 5.0,
                 ghosts: true,
+                slams: false,
                 change: None,
                 front: vec![],
                 top: vec![("film_gate", "normal", json!({}), 1.0)],
@@ -385,6 +393,35 @@ fn look(id: &str, k: f64, t: &Times) -> Result<Look> {
                     Some(fx("chromatic_aberration", json!({"amount": 7}))),
                     Some(fx("film_grain", json!({"amount": 0.15}))),
                     Some(fx("vignette", json!({"amount": 0.45}))),
+                ]),
+            }
+        }
+        "torn_type" => {
+            let thrown: Vec<Ticks> = t.lines.iter().skip(2).step_by(3).copied().collect();
+            Look {
+                text: json!({"font_arabic": "Lalezar", "font_latin": "Bebas Neue", "weight": 400, "size": 190, "line_spacing": 0.84, "kashida": 1, "color": "#fffaf2", "stroke_width": 9, "stroke_color": "#15110f", "lens": 0.35, "shadow_opacity": 0.42, "shadow_color": "#a8452f", "shadow_blur": 16, "shadow_scale": 1.3, "shadow_x": 90, "shadow_y": -60, "scatter": 0.25}),
+                per: 2,
+                latin: ("grow", "char", 0.3, 0.7),
+                arabic: ("grow", "char", 0.3, 0.7),
+                scenes: vec![("stock_paper_wall", json!({})), ("stock_paper_wall", json!({"color": "#eef2ea", "color2": "#4b4f52"})), ("stock_paper_wall", json!({"color": "#f3e3ef", "color2": "#5a2f4d"}))],
+                push: 0.05,
+                treat: vec![fx("exposure", json!({"stops": 0.5})), fx("saturation", json!({"amount": 0.55})), fx("contrast", json!({"amount": 0.3}))],
+                tilt: 4.0,
+                ghosts: false,
+                slams: true,
+                change: Some(("claw_rip", 0.45)),
+                front: vec![],
+                top: vec![],
+                hits: some(vec![
+                    keyed(fx("torn_edges", json!({"amount": 0, "size": 40, "fringe": 7})), "amount", pulses(&t.lines, 8.0, 70.0 * k, 0.05, 0.4)),
+                    keyed(fx("directional_blur", json!({"angle": 78, "length_": 0})), "length_", pulses(&t.lines, 0.0, 150.0 * k, 0.07, 0.12)),
+                    keyed(fx("light_burst", json!({"amount": 0, "color": "#fff3df"})), "amount", pulses(&thrown, 0.0, 0.9 * k, 0.06, 0.25)),
+                ]),
+                finish: some(vec![
+                    Some(fx("camera_shake", json!({"amount": 5.0 * k, "speed": 5}))),
+                    Some(fx("chromatic_aberration", json!({"amount": 12}))),
+                    Some(fx("film_grain", json!({"amount": 0.12}))),
+                    Some(fx("vignette", json!({"amount": 0.5}))),
                 ]),
             }
         }
@@ -468,7 +505,10 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
         n += 1;
         id
     };
-    let put = |t: &str, clip: Clip| Command::AddClip { track_id: Some(t.into()), clip, mode: Place::Free };
+    let put = |t: &str, mut clip: Clip| {
+        crate::commands::key_animations(&mut clip, Some("in"), true);
+        Command::AddClip { track_id: Some(t.into()), clip, mode: Place::Free }
+    };
     let len = t1 - t0;
     let whole = |c: Content, name: &str| Clip::new(c, name, t0, len);
     let over = |(id, blend, v, op): &(&'static str, &'static str, Value, f64)| {
@@ -499,7 +539,7 @@ pub fn plan(p: &Project, o: &LyricEdit) -> Result<Plan> {
         let arabic = l.text.chars().any(crate::text::is_arabic);
         let mut v = serde_json::to_value(TextSpec::default())?;
         crate::commands::merge(&mut v, &lk.text);
-        let (kind, unit, d, st) = if arabic { lk.arabic } else { lk.latin };
+        let (kind, unit, d, st) = if lk.slams && i % 3 == 2 { ("slam", "word", 0.38, 0.0) } else if arabic { lk.arabic } else { lk.latin };
         let d = d.min(secs(l.end - l.start) * 0.6).max(0.04);
         let dur = l.end - l.start;
         let text = rows(&l.text, lk.per);

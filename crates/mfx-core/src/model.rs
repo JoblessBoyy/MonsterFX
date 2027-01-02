@@ -241,6 +241,35 @@ pub const CLIP_PROPS: &[(&str, f64, f64)] = &[
     ("volume", -60.0, 24.0),
     ("pan", -1.0, 1.0),
 ];
+/// Numbers of a title that accept keyframes, as `text.<name>`. `in` and `out` are how far the
+/// entrance and exit have come.
+pub const TEXT_PROPS: &[(&str, f64, f64)] = &[
+    ("in", 0.0, 1.0),
+    ("out", 0.0, 1.0),
+    ("in_amount", 0.0, 3.0),
+    ("out_amount", 0.0, 3.0),
+    ("loop_amount", 0.0, 3.0),
+    ("size", 4.0, 2000.0),
+    ("letter_spacing", -50.0, 500.0),
+    ("word_spacing", -100.0, 500.0),
+    ("line_spacing", 0.3, 5.0),
+    ("lens", -1.0, 1.0),
+    ("scatter", 0.0, 1.0),
+    ("gradient_angle", -3600.0, 3600.0),
+    ("stroke_width", 0.0, 60.0),
+    ("shadow_opacity", 0.0, 1.0),
+    ("shadow_blur", 0.0, 200.0),
+    ("shadow_x", -1000.0, 1000.0),
+    ("shadow_y", -1000.0, 1000.0),
+    ("shadow_scale", 0.2, 4.0),
+    ("glow", 0.0, 5.0),
+    ("glow_radius", 1.0, 200.0),
+    ("extrude", 0.0, 200.0),
+    ("extrude_angle", -3600.0, 3600.0),
+    ("box_opacity", 0.0, 1.0),
+    ("box_padding", 0.0, 200.0),
+    ("box_radius", 0.0, 200.0),
+];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Effect {
@@ -453,10 +482,47 @@ impl Clip {
             "crop_b" => t.crop_b,
             "volume" => self.audio.volume,
             "pan" => self.audio.pan,
-            _ => 0.0,
+            _ => match (p.split_once('.'), &self.content) {
+                (Some(("text", "in")), _) | (Some(("in", "progress")), _) => 1.0,
+                (Some(("text", n)), Content::Text { text }) => text.num(n).unwrap_or(0.0),
+                (Some(("overlay", n)), Content::Overlay { overlay_id, params }) => number(crate::fx::overlay(overlay_id), params, n),
+                (Some((e, n)), _) => self.edge(e).map_or(0.0, |t| number(crate::fx::transition(&t.kind), &t.params, n)),
+                _ => 0.0,
+            },
         }
     }
+    fn edge(&self, e: &str) -> Option<&Transition> {
+        match e {
+            "in" => self.transition_in.as_ref(),
+            "out" => self.transition_out.as_ref(),
+            _ => None,
+        }
+    }
+    /// Smallest and largest value of anything on this clip that accepts keyframes:
+    /// a clip property, `text.<number>`, `overlay.<parameter>`, or `in.`/`out.` with a transition
+    /// parameter or `progress`.
+    pub fn key_range(&self, p: &str) -> Option<(f64, f64)> {
+        if let Some(x) = CLIP_PROPS.iter().find(|x| x.0 == p) {
+            return Some((x.1, x.2));
+        }
+        let of = |d: Option<&crate::fx::FxDef>, n: &str| d?.params.iter().find(|x| x.id == n && x.kind == "num").map(|x| (x.min, x.max));
+        match (p.split_once('.')?, &self.content) {
+            (("text", n), Content::Text { .. }) => TEXT_PROPS.iter().find(|x| x.0 == n).map(|x| (x.1, x.2)),
+            (("overlay", n), Content::Overlay { overlay_id, .. }) => of(crate::fx::overlay(overlay_id), n),
+            ((e, "progress"), _) => self.edge(e).map(|_| (0.0, 1.0)),
+            ((e, n), _) => of(crate::fx::transition(&self.edge(e)?.kind), n),
+        }
+    }
+    /// Keyframed value at a clip-local time, if the property has keyframes.
+    pub fn keyed(&self, p: &str, local: Ticks) -> Option<f64> {
+        self.keyframes.get(p).filter(|k| !k.is_empty()).map(|k| eval_keys(k, local))
+    }
     pub fn set_base_prop(&mut self, p: &str, v: f64) -> bool {
+        match (p.split_once('.'), &mut self.content) {
+            (Some(("text", n)), Content::Text { text }) => return text.num_mut(n).map(|x| *x = v).is_some(),
+            (Some(("overlay", n)), Content::Overlay { params, .. }) => { params.insert(n.into(), Param::Num(v)); return true }
+            _ => {}
+        }
         let t = &mut self.transform;
         *match p {
             "x" => &mut t.x,
@@ -738,8 +804,7 @@ pub struct Stop {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TextAnim {
-    /// none | fade | slide_up | slide_down | slide_side | pop | zoom | typewriter | blur | spin |
-    /// drop | wipe | explode | glitch | write
+    /// One of `text::ANIMS`, or none.
     pub kind: String,
     /// all | line | word | char
     pub unit: String,
@@ -787,6 +852,8 @@ pub struct TextSpec {
     pub shadow_blur: f64,
     pub shadow_color: String,
     pub shadow_opacity: f64,
+    /// Above 1 the shadow falls larger, as on a wall behind the words.
+    pub shadow_scale: f64,
     pub glow: f64,
     pub glow_radius: f64,
     pub glow_color: String,
@@ -799,7 +866,7 @@ pub struct TextSpec {
     pub box_radius: f64,
     pub anim_in: TextAnim,
     pub anim_out: TextAnim,
-    /// none | pulse | wave | float | shake | flicker
+    /// One of `text::LOOPS`, or none.
     pub anim_loop: String,
     pub loop_amount: f64,
     pub loop_speed: f64,
@@ -810,6 +877,48 @@ pub struct TextSpec {
     pub word_mode: String,
     /// Hand-placed look: a small fixed tilt, shift and size for each word, 0..1.
     pub scatter: f64,
+    /// Letters grow towards the sides (above 0) or towards the middle (below 0), -1..1.
+    pub lens: f64,
+}
+impl TextSpec {
+    /// Words enter one by one at their own times.
+    pub fn by_word(&self) -> bool {
+        self.word_mode == "appear" && !self.word_times.is_empty()
+    }
+    pub fn num(&self, n: &str) -> Option<f64> {
+        self.clone().num_mut(n).map(|x| *x)
+    }
+    pub fn num_mut(&mut self, n: &str) -> Option<&mut f64> {
+        Some(match n {
+            "in_amount" => &mut self.anim_in.amount,
+            "out_amount" => &mut self.anim_out.amount,
+            "loop_amount" => &mut self.loop_amount,
+            "size" => &mut self.size,
+            "letter_spacing" => &mut self.letter_spacing,
+            "word_spacing" => &mut self.word_spacing,
+            "line_spacing" => &mut self.line_spacing,
+            "lens" => &mut self.lens,
+            "scatter" => &mut self.scatter,
+            "gradient_angle" => &mut self.gradient_angle,
+            "stroke_width" => &mut self.stroke_width,
+            "shadow_opacity" => &mut self.shadow_opacity,
+            "shadow_blur" => &mut self.shadow_blur,
+            "shadow_x" => &mut self.shadow_x,
+            "shadow_y" => &mut self.shadow_y,
+            "shadow_scale" => &mut self.shadow_scale,
+            "glow" => &mut self.glow,
+            "glow_radius" => &mut self.glow_radius,
+            "extrude" => &mut self.extrude,
+            "extrude_angle" => &mut self.extrude_angle,
+            "box_opacity" => &mut self.box_opacity,
+            "box_padding" => &mut self.box_padding,
+            "box_radius" => &mut self.box_radius,
+            _ => return None,
+        })
+    }
+}
+fn number(d: Option<&crate::fx::FxDef>, p: &Params, n: &str) -> f64 {
+    p.get(n).and_then(Param::num).or_else(|| d?.params.iter().find(|x| x.id == n)?.default.num()).unwrap_or(0.0)
 }
 impl Default for TextSpec {
     fn default() -> Self {
@@ -837,6 +946,7 @@ impl Default for TextSpec {
             shadow_blur: 12.0,
             shadow_color: "#000000".into(),
             shadow_opacity: 0.0,
+            shadow_scale: 1.0,
             glow: 0.0,
             glow_radius: 24.0,
             glow_color: "#8b5cf6".into(),
@@ -856,6 +966,7 @@ impl Default for TextSpec {
             highlight_color: "#a78bfa".into(),
             word_mode: "light".into(),
             scatter: 0.0,
+            lens: 0.0,
         }
     }
 }

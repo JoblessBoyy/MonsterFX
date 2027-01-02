@@ -257,7 +257,11 @@ export async function addMedia(ids: string[], track: string | null, t: Ticks, mo
   }
   if (await edit(cmds, 'Add media')) S.sel = made
 }
-export async function addClip(clip: any, track: string | null = null, label = 'Add clip') { if (await edit({ op: 'add_clip', track_id: track ?? undefined, clip }, label)) S.sel = [clip.id] }
+export async function addClip(clip: any, track: string | null = null, label = 'Add clip') {
+  // Titles arrive with their animations as keyframes, ready to be moved.
+  const cmds: Cmd[] = [{ op: 'add_clip', track_id: track ?? undefined, clip }, ...(clip.content.type === 'text' ? [{ op: 'animation_keys', clip_id: clip.id, on: true }] : [])]
+  if (await edit(cmds, label)) S.sel = [clip.id]
+}
 export async function addText(text: any, t = S.t, track: string | null = null) {
   const r = await addClip(makeClip({ type: 'text', text }, String(text.text).split('\n')[0].slice(0, 30) || 'Text', t, ticks(4)), track, 'Add title')
   S.tab = 'text'
@@ -300,7 +304,7 @@ export async function addTransition(kind: string, params: any = {}, clip?: Clip,
     for (const tr of S.tracks.filter((t) => t.kind !== 'audio')) for (const x of tr.clips) { const d = Math.abs(x.start - S.t); if (x.start > 0 && d < best && tr.clips.some((y) => end(y) === x.start)) { best = d; c = x } }
   }
   if (!c) return toast(T('Select the clip that the transition should lead into.'), 'warning')
-  if (await edit({ op: 'set_transition', clip_id: c.id, edge, transition: { kind, duration: duration ?? Math.min(ticks(0.6), c.duration), params } })) S.sel = [c.id]
+  if (await edit([{ op: 'set_transition', clip_id: c.id, edge, transition: { kind, duration: duration ?? Math.min(ticks(0.6), c.duration), params } }, { op: 'animation_keys', clip_id: c.id, part: edge === 'start' ? 'in' : 'out', on: true }], 'Transition')) S.sel = [c.id]
 }
 
 export const patchClip = (c: Clip, patch: any, label: string, key?: string) => (key ? live(`${key}:${c.id}`, { op: 'patch_clip', id: c.id, patch }, label) : void edit({ op: 'patch_clip', id: c.id, patch }, label))

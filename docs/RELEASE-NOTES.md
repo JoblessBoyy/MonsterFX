@@ -1,5 +1,19 @@
 # Release notes
 
+## 1.4.0
+
+Animations you can move, and the MonsterFX Type look.
+
+- **Every animation takes keyframes.** Titles and transitions arrive with theirs: twirl a layer open and drag them, change their curve, or hold them half way. The stopwatch turns them back into automatic animations. Size, spacing, glow, outline, shadow, depth and the other numbers of a title, and the controls of overlays and transitions, have diamonds too. For lyrics whose words appear at their own times, the same button gives each word its own pair.
+- New text animations: Swoop, Decoder, Flicker exposure, Evaporate, Foggy, Fast rise, Tracking, Grow, Slam, Torn glitch, Turn over and One letter first. New movements while a title is on screen: Sway, Letters drift apart, Flicker exposure and Torn edges.
+- Earlier text animations are redrawn with motion blur, overshoot, squash on landing, torn glitches and lit edges, so titles in older projects move a little differently.
+- Titles: Lens makes letters grow towards the sides, and shadows can fall larger, as on a wall.
+- New effects Torn Edges and Light Burst, transition Claw Rip, overlays Monster Claws, Monster Static and Torn Paper Frame, stock scene Lit Paper Wall, looks Monster Print and Monster Shred.
+- Twelve new title styles; the earlier fourteen and the twelve general templates are reworked with them. New template Monster Opener.
+- New lyric style **Torn Type**, with a wide and a vertical template.
+
+Projects from earlier versions open with their automatic animations. Projects saved with 1.4.0 should be opened with 1.4.0 or later.
+
 ## 1.3.0
 
 Lyric video templates.

@@ -431,3 +431,18 @@ let a = s(uv); let b = tap(0, uv); let c = tap(1, uv); var r = vec3f(a.r, b.g, c
 //! Fast up|y=-0.4,blur_y=0.8
 //! Fast sideways|x=0.4,blur=0.8,y=0,blur_y=0
 let q = uv - vec2f(x, y) * k; let d = vec2f(blur, blur_y) * k; if (abs(d.x) + abs(d.y) < 0.0005) { return s(select(fract(q), q, abs(x) + abs(y) < 0.00001)); } var c = vec4f(0.0); var w = 0.0; let j = h21(uv * u.res) - 0.5; for (var i = 0; i < 40; i++) { let e = (f32(i) + 0.5 + j) / 40.0 - 0.5; let g = 1.0 - abs(e) * 1.3; c += s(fract(q + d * e)) * g; w += g; } return c / w;
+//@ torn_edges|Torn Edges|Glitch|medium|geo|rip,paper,jagged,monster,text,lyrics
+//# amount|Amount|0|160|40
+//# size|Rip size|3|160|34
+//# speed|Changes per second|0|30|9
+//# fringe|Color fringe|0|60|7
+//! Light|amount=16,fringe=4
+//! Shredded|amount=110,size=60,fringe=16
+let p = uv / rpx(); let fr = floor(u.time * speed); let n = vec2f(fr * 7.31 + 0.5, fr * 3.17 + 40.5); let ca = vec2f(noise(vec2f(p.y / size, n.x)), noise(vec2f(p.x / size, n.y))) - 0.5; let cb = vec2f(noise(vec2f(p.y / size * 4.0, n.x + 9.0)), noise(vec2f(p.x / size * 4.0, n.y + 9.0))) - 0.5; let cc = vec2f(noise(vec2f(p.y / size * 12.0, n.x + 21.0)), noise(vec2f(p.x / size * 12.0, n.y + 21.0))) - 0.5; let q = uv + (ca * abs(ca) * 3.0 + cb * 0.45 + cc * 0.22) * vec2f(1.0, 0.7) * rpx() * amount * k; let f = vec2f(fringe * k * rpx().x, 0.0); let a = s(q - f); let g = s(q); let b = s(q + f); return vec4f(a.r, g.g, b.b, max(g.a, max(a.a, b.a)));
+//@ light_burst|Light Burst|Lighting|light||flare,white out,opening,monster
+//# amount|Amount|0|1|0.5
+//# color|Color|color|#cfe4ff
+//# x|Center X|0|1|0.5
+//# y|Center Y|0|1|0.5
+//! White out|amount=1
+let c = s(uv); let p = (uv - vec2f(x, y)) * asp(); let a = amount; let beam = 0.016 / (abs(p.y) + 0.012) * exp(-abs(p.x) * (4.2 - 3.4 * a)); let core = 0.055 / (length(p * vec2f(0.8, 1.1)) + 0.05); let v = (beam + core) * a * (0.6 + 2.4 * a * a) + smoothstep(0.7, 1.0, a) * 1.6; let l = color * v + vec3f(1.0) * sat1(v - 0.7); return vec4f(min(c.rgb + l, vec3f(1.0)), max(c.a, sat1(v)));

@@ -43,7 +43,7 @@ impl App {
             "boot" => json!({
                 "version": crate::VERSION, "tps": TPS, "settings": self.settings(), "os": std::env::consts::OS,
                 "effects": fx::effects(), "transitions": fx::transitions(), "overlays": fx::overlays(), "blend_modes": fx::BLEND_MODES,
-                "clip_props": CLIP_PROPS, "eases": ["linear", "hold", "ease_in", "ease_out", "ease_in_out", "back", "bounce", "elastic"],
+                "clip_props": CLIP_PROPS, "text_props": TEXT_PROPS, "eases": ["linear", "hold", "ease_in", "ease_out", "ease_in_out", "back", "bounce", "elastic"],
                 "stacks": presets::stacks(), "text_presets": presets::text_presets(), "chains": presets::chains(), "templates": presets::templates(),
                 "speed_ramps": presets::speed_ramps(), "audio": audio::dsp::list(), "lyric_styles": mfx_core::lyrics::STYLES, "text_default": TextSpec::default(),
                 "fonts": fonts::Fonts::global().families(), "favs": self.db.favs()?, "presets": self.db.presets()?, "assets": self.db.assets()?,

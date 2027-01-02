@@ -69,6 +69,9 @@ pub enum Command {
     SetEffects { clip_id: String, effects: Vec<Effect> },
     SetKeyframe { clip_id: String, #[serde(default)] effect_id: Option<String>, prop: String, t: Ticks, v: f64, #[serde(default)] ease: Ease },
     RemoveKeyframe { clip_id: String, #[serde(default)] effect_id: Option<String>, prop: String, t: Ticks },
+    /// Turn the entrance, exit and transitions of a clip into keyframes that can be moved, or back
+    /// into automatic ones. `part`: text.in | text.out | in | out; all of them when left out.
+    AnimationKeys { clip_id: String, #[serde(default)] part: Option<String>, on: bool },
     ClearKeyframes { clip_id: String, #[serde(default)] effect_id: Option<String>, prop: String },
     SetTransition { clip_id: String, edge: Edge, transition: Option<Transition> },
     Group { ids: Vec<String> },
@@ -156,7 +159,7 @@ fn cut_back(c: &mut Clip, n: Ticks) {
         c.source_in += used.round() as Ticks;
     }
     slice_ramp(c, 0, keep);
-    c.duration = keep;
+    resize(c, keep);
     c.audio.fade_out = (c.audio.fade_out - n).max(0);
 }
 fn slice_ramp(c: &mut Clip, from: Ticks, to: Ticks) {
@@ -181,6 +184,107 @@ fn shift_keys(c: &mut Clip, n: Ticks) {
     for k in c.keyframes.values_mut().chain(c.effects.iter_mut().flat_map(|e| e.keyframes.values_mut())) {
         k.iter_mut().for_each(|k| k.t -= n);
     }
+    // An entrance stays at the start of its clip.
+    c.keyframes.iter_mut().filter(|(k, _)| k.as_str() == "text.in" || k.starts_with("in.")).for_each(|(_, l)| l.iter_mut().for_each(|k| k.t += n));
+}
+/// An exit stays at the end of its clip when the length changes.
+fn resize(c: &mut Clip, to: Ticks) {
+    let by = to - c.duration;
+    c.keyframes.iter_mut().filter(|(k, _)| k.as_str() == "text.out" || k.starts_with("out.")).for_each(|(_, l)| l.iter_mut().for_each(|k| k.t += by));
+    c.duration = to;
+}
+/// Turn automatic animations into keyframes, or back.
+pub fn key_animations(c: &mut Clip, part: Option<&str>, on: bool) {
+    let d = c.duration;
+    let words = word_keys(c).filter(|_| on && part.is_none_or(|p| p == "text.in"));
+    let mut set = |id: &str, prop: &str, len: Option<Ticks>, end: bool| {
+        if part.is_some_and(|p| p != id) {
+            return;
+        }
+        let Some(len) = len.filter(|_| on) else { c.keyframes.remove(prop); return };
+        let len = len.clamp(1, d);
+        let (a, b) = if end { (d - len, d) } else { (0, len) };
+        c.keyframes.insert(prop.into(), vec![Key { t: a, v: 0.0, ease: Ease::Linear }, Key { t: b, v: 1.0, ease: Ease::Linear }]);
+    };
+    let (i, o) = match &c.content {
+        Content::Text { text } => (Some(&text.anim_in).filter(|a| a.kind != "none" && !text.by_word()).map(|a| a.duration), Some(&text.anim_out).filter(|a| a.kind != "none").map(|a| a.duration)),
+        _ => (None, None),
+    };
+    let (ti, to) = (c.transition_in.as_ref().map(|t| t.duration), c.transition_out.as_ref().map(|t| t.duration));
+    set("text.in", "text.in", i, false);
+    set("text.out", "text.out", o, true);
+    set("in", "in.progress", ti, false);
+    set("out", "out.progress", to, true);
+    // Words with their own times: a pair of keyframes for each word, when asked for by name.
+    if let Some(l) = words.filter(|_| part.is_some()) {
+        c.keyframes.insert("text.in".into(), l);
+    }
+}
+fn word_keys(c: &Clip) -> Option<Vec<Key>> {
+    let Content::Text { text } = &c.content else { return None };
+    if !text.by_word() || text.anim_in.kind == "none" {
+        return None;
+    }
+    let n = text.word_times.len();
+    let mut l: Vec<Key> = vec![];
+    for (i, &a) in text.word_times.iter().enumerate() {
+        let b = (a + text.anim_in.duration).min(text.word_times.get(i + 1).copied().unwrap_or(c.duration)).max(a + 1);
+        for (t, v) in [(a, i), (b, i + 1)] {
+            if l.last().is_none_or(|k| k.t < t) { l.push(Key { t, v: v as f64 / n as f64, ease: Ease::Linear }) } else if let Some(k) = l.last_mut() { k.v = v as f64 / n as f64 }
+        }
+    }
+    Some(l)
+}
+/// A new length for an entrance, exit or transition stretches its keyframes.
+fn stretch(old: &Clip, c: &mut Clip) {
+    let len = |c: &Clip, k: &str| match (k, &c.content) {
+        ("text.in", Content::Text { text }) => text.anim_in.duration,
+        ("text.out", Content::Text { text }) => text.anim_out.duration,
+        ("in.progress", _) => c.transition_in.as_ref().map_or(0, |t| t.duration),
+        ("out.progress", _) => c.transition_out.as_ref().map_or(0, |t| t.duration),
+        _ => 0,
+    };
+    if c.keyframes.contains_key("text.in") && old.keyframes.get("text.in") == c.keyframes.get("text.in") {
+        if let (Content::Text { text: a }, Content::Text { text: b }) = (&old.content, &c.content) {
+            if (&a.word_times, a.by_word(), a.anim_in.duration) != (&b.word_times, b.by_word(), b.anim_in.duration) && (a.by_word() || b.by_word()) {
+                return key_animations(c, Some("text.in"), true);
+            }
+        }
+    }
+    for k in ["text.in", "text.out", "in.progress", "out.progress"] {
+        let (a, b, d) = (len(old, k), len(c, k).min(c.duration), c.duration);
+        if a == b || a <= 0 || b <= 0 || old.keyframes.get(k) != c.keyframes.get(k) {
+            continue;
+        }
+        if let Some(l) = c.keyframes.get_mut(k) {
+            let from = if k.contains("out") { d } else { 0 };
+            l.iter_mut().for_each(|x| x.t = from + ((x.t - from) as f64 * b as f64 / a as f64).round() as Ticks);
+            l.dedup_by_key(|x| x.t);
+        }
+    }
+}
+/// Keyframes go with the animation, transition or parameter that they move.
+fn drop_orphans(c: &mut Clip) {
+    let none = |a: &TextAnim| a.kind == "none";
+    let gone: Vec<String> = c.keyframes.keys().filter(|k| c.key_range(k).is_none() || matches!((k.as_str(), &c.content), ("text.in", Content::Text { text }) if none(&text.anim_in)) || matches!((k.as_str(), &c.content), ("text.out", Content::Text { text }) if none(&text.anim_out))).cloned().collect();
+    gone.iter().for_each(|k| { c.keyframes.remove(k); });
+}
+/// Keyframes decide how long their animation lasts.
+fn follow_keys(c: &mut Clip) {
+    if !c.keyframes.keys().any(|k| k.contains('.')) {
+        return;
+    }
+    drop_orphans(c);
+    let d = c.duration;
+    let first = |c: &Clip, k: &str| c.keyframes.get(k).and_then(|l| l.first()).map(|k| (d - k.t).clamp(1, d));
+    let last = |c: &Clip, k: &str| c.keyframes.get(k).and_then(|l| l.last()).map(|k| k.t.clamp(1, d));
+    let (ti, to, i, o) = (last(c, "text.in"), first(c, "text.out"), last(c, "in.progress"), first(c, "out.progress"));
+    if let Content::Text { text } = &mut c.content {
+        if let Some(x) = ti.filter(|_| !text.by_word()) { text.anim_in.duration = x }
+        if let Some(x) = to { text.anim_out.duration = x }
+    }
+    if let (Some(x), Some(t)) = (i, &mut c.transition_in) { t.duration = x }
+    if let (Some(x), Some(t)) = (o, &mut c.transition_out) { t.duration = x }
 }
 fn split(c: &Clip, t: Ticks) -> (Clip, Clip) {
     let (mut a, mut b) = (c.clone(), c.clone());
@@ -286,7 +390,7 @@ fn check_clip(p: &Project, c: &mut Clip) -> Result<()> {
         c.set_base_prop(prop, v.clamp(*lo, *hi));
     }
     for (k, keys) in &c.keyframes {
-        ensure!(CLIP_PROPS.iter().any(|x| x.0 == k), "'{k}' cannot be keyframed");
+        ensure!(c.key_range(k).is_some(), "'{k}' cannot be keyframed on this clip");
         ensure!(keys.windows(2).all(|w| w[0].t < w[1].t) && keys.iter().all(|k| k.v.is_finite()), "keyframes for '{k}' are not in order");
     }
     for e in &mut c.effects {
@@ -314,6 +418,11 @@ fn check_clip(p: &Project, c: &mut Clip) -> Result<()> {
             text.extrude = finite(text.extrude, "extrude")?.clamp(0.0, 200.0);
             text.kashida = text.kashida.min(20);
             text.scatter = finite(text.scatter, "scatter")?.clamp(0.0, 1.0);
+            text.lens = finite(text.lens, "lens")?.clamp(-1.0, 1.0);
+            text.shadow_scale = finite(text.shadow_scale, "shadow size")?.clamp(0.2, 4.0);
+            for a in [&text.anim_in, &text.anim_out] {
+                ensure!(a.kind == "none" || crate::text::ANIMS.contains(&a.kind.as_str()), "text animation '{}' does not exist", a.kind);
+            }
             ensure!(["light", "appear"].contains(&text.word_mode.as_str()), "word_mode must be light or appear");
         }
         _ => {}
@@ -363,7 +472,7 @@ fn insert_track(p: &mut Project, kind: TrackKind, name: Option<String>, index: O
 fn keys_of<'a>(c: &'a mut Clip, effect_id: &Option<String>, prop: &str) -> Result<&'a mut Keyframes> {
     match effect_id {
         None => {
-            ensure!(CLIP_PROPS.iter().any(|x| x.0 == prop), "'{prop}' cannot be keyframed");
+            ensure!(c.key_range(prop).is_some(), "'{prop}' cannot be keyframed on this clip");
             Ok(&mut c.keyframes)
         }
         Some(id) => {
@@ -562,7 +671,7 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                         if c.reverse && src.is_some() {
                             c.source_in = (c.source_in - ((t - end) as f64 * c.speed).round() as Ticks).max(0);
                         }
-                        c.duration = t - start;
+                        resize(c, t - start);
                     }
                     if ripple {
                         clips[ci + 1..].iter_mut().for_each(|c| c.start += t - end);
@@ -670,6 +779,9 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             for (prop, _, _) in CLIP_PROPS {
                 f.set_base_prop(prop, c.prop(prop, t));
             }
+            for prop in c.keyframes.keys().filter(|k| k.starts_with("text.") || k.starts_with("overlay.")) {
+                f.set_base_prop(prop, c.prop(prop, t));
+            }
             made.push(f.id.clone());
             place(&mut p.tracks[ti], f, Place::Insert);
         }
@@ -704,7 +816,12 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             let (ti, ci) = find(p, &id)?;
             let mut c: Clip = patched(&p.tracks[ti].clips[ci], &patch)?;
             ensure!(std::mem::discriminant(&c.content) == std::mem::discriminant(&p.tracks[ti].clips[ci].content), "a clip's type cannot be changed");
+            if let Content::Text { text } = &c.content {
+                ensure!(["none"].iter().chain(crate::text::LOOPS).any(|x| *x == text.anim_loop), "animation '{}' does not exist", text.anim_loop);
+            }
+            drop_orphans(&mut c);
             check_clip(p, &mut c)?;
+            stretch(&p.tracks[ti].clips[ci], &mut c);
             p.tracks[ti].clips[ci] = c;
         }
         Command::AddEffect { clip_id, effect, params, intensity, keyframes, id } => {
@@ -744,8 +861,8 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
         Command::SetKeyframe { clip_id, effect_id, prop, t, v, ease } => {
             finite(v, "keyframe value")?;
             let c = clip_mut(p, &clip_id)?;
-            let v = match (&effect_id, CLIP_PROPS.iter().find(|x| x.0 == prop)) {
-                (None, Some((_, lo, hi))) => v.clamp(*lo, *hi),
+            let v = match (&effect_id, c.key_range(&prop)) {
+                (None, Some((lo, hi))) => v.clamp(lo, hi),
                 _ => v,
             };
             let keys = keys_of(c, &effect_id, &prop)?.entry(prop).or_default();
@@ -763,6 +880,7 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
                 m.remove(&prop);
             }
         }
+        Command::AnimationKeys { clip_id, part, on } => key_animations(clip_mut(p, &clip_id)?, part.as_deref(), on),
         Command::ClearKeyframes { clip_id, effect_id, prop } => {
             let c = clip_mut(p, &clip_id)?;
             keys_of(c, &effect_id, &prop)?.remove(&prop);
@@ -774,10 +892,13 @@ pub fn apply(p: &mut Project, cmd: Command) -> Result<Vec<String>> {
             if let Some(t) = &mut transition {
                 check_transition(t, c.duration)?;
             }
+            let old = c.clone();
             match edge {
                 Edge::Start => c.transition_in = transition,
                 Edge::End => c.transition_out = transition,
             }
+            drop_orphans(c);
+            stretch(&old, c);
         }
         Command::Group { ids } => {
             ensure!(ids.len() > 1, "select at least two clips to group");
@@ -990,6 +1111,7 @@ pub fn apply_all(p: &Project, scope: Option<&str>, cmds: Vec<Command>) -> Result
         std::mem::swap(&mut n.tracks, &mut t);
         n.sequences[i].tracks = t;
     }
+    n.tracks.iter_mut().chain(n.sequences.iter_mut().flat_map(|s| s.tracks.iter_mut())).flat_map(|t| t.clips.iter_mut()).for_each(follow_keys);
     tidy(p, &mut n.tracks);
     n.sequences.iter_mut().for_each(|s| tidy(p, &mut s.tracks));
     let bad = n.validate();
@@ -1088,6 +1210,7 @@ pub fn describe(c: &Command, p: &Project) -> String {
         Command::SetEffects { clip_id, .. } => format!("Set the effect stack of {}", n(clip_id)),
         Command::SetKeyframe { clip_id, prop, t, v, .. } => format!("Keyframe {prop} = {v:.2} at {:.2}s in {}", secs(*t), n(clip_id)),
         Command::RemoveKeyframe { .. } => "Remove keyframe".into(),
+        Command::AnimationKeys { on, .. } => if *on { "Animate with keyframes" } else { "Automatic animation" }.into(),
         Command::ClearKeyframes { prop, .. } => format!("Clear {prop} keyframes"),
         Command::SetTransition { clip_id, transition, .. } => match transition {
             Some(t) => format!("{} transition on {}", fx::transition(&t.kind).map_or(t.kind.clone(), |d| d.name.clone()), n(clip_id)),

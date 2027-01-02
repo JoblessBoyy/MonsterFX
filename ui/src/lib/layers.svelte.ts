@@ -28,7 +28,41 @@ export const L = new Layers()
 export const LINE = 24, GRAPH = 112
 
 // ---- values ----
-export const base = (c: Clip, e: Effect | undefined, p: string): Param => (e ? (p === 'intensity' ? e.intensity : (e.params[p] ?? st.def('effect', e.effect)?.params.find((x) => x.id === p)?.default ?? 0)) : p === 'volume' || p === 'pan' ? c.audio[p] : c.transform[p])
+/** `text.size` is the title, `overlay.x` the overlay, `in.x` and `out.x` the transitions. */
+const split = (p: string) => { const i = Math.max(0, p.indexOf('.')); return !i ? (['', p] as const) : [p.slice(0, i), p.slice(i + 1)] as const }
+const edgeOf = (c: Clip, w: string): any => (w === 'in' ? c.transition_in : w === 'out' ? c.transition_out : null)
+const owner = (c: Clip, w: string): FxDef | undefined => (w === 'overlay' && c.content.type === 'overlay' ? st.def('overlay', c.content.overlay_id) : edgeOf(c, w) ? st.def('transition', edgeOf(c, w).kind) : undefined)
+/** How far an entrance, exit or transition has come by itself, and the command part that turns it into keyframes. */
+export const progress: Record<string, string> = { 'text.in': 'text.in', 'text.out': 'text.out', 'in.progress': 'in', 'out.progress': 'out' }
+function inner(c: Clip, p: string): Param {
+  const [w, n] = split(p), t = c.content.type === 'text' ? c.content.text : null
+  if (progress[p]) {
+    const len = p === 'text.in' ? t?.anim_in.duration : p === 'text.out' ? t?.anim_out.duration : edgeOf(c, w)?.duration, at = local(c)
+    return len ? st.clamp(w === 'out' || n === 'out' ? 1 - (c.duration - at) / len : at / len, 0, 1) : 0
+  }
+  if (w === 'text') return n === 'in_amount' ? t.anim_in.amount : n === 'out_amount' ? t.anim_out.amount : t[n]
+  return (w === 'overlay' ? c.content.params : edgeOf(c, w)?.params)?.[n] ?? owner(c, w)?.params.find((x) => x.id === n)?.default ?? 0
+}
+/** Limits of anything on a clip that accepts keyframes, as Clip::key_range in the engine. */
+export function range(c: Clip, p: string): [number, number] {
+  const own = S.boot.clip_props.find((x: any) => x[0] === p)
+  if (own) return [own[1], own[2]]
+  const [w, n] = split(p), r = w === 'text' ? S.boot.text_props.find((x: any) => x[0] === n) : null, d = owner(c, w)?.params.find((x) => x.id === n)
+  return r ? [r[1], r[2]] : d ? [d.min, d.max] : [0, 1]
+}
+const TEXT: [string, string, number, string?][] = [['size', 'Size', 96], ['letter_spacing', 'Letter spacing', 0], ['word_spacing', 'Word spacing', 0], ['line_spacing', 'Line spacing', 1.2], ['lens', 'Lens', 0, '%'], ['scatter', 'Scatter words', 0, '%'], ['gradient_angle', 'Gradient angle', 90], ['stroke_width', 'Outline', 0], ['shadow_opacity', 'Shadow', 0, '%'], ['shadow_blur', 'Shadow blur', 12], ['shadow_x', 'Shadow X', 0], ['shadow_y', 'Shadow Y', 4], ['shadow_scale', 'Shadow size', 1, '%'], ['glow', 'Glow', 0], ['glow_radius', 'Glow size', 24], ['extrude', '3D depth', 0], ['extrude_angle', 'Depth angle', 45], ['box_opacity', 'Box', 0, '%'], ['box_padding', 'Padding', 20], ['box_radius', 'Corners', 12]]
+const MOVES: [string, string][] = [['in', 'In: progress'], ['in_amount', 'In: amount'], ['out', 'Out: progress'], ['out_amount', 'Out: amount'], ['loop_amount', 'While on screen: amount']]
+export function nameOf(c: Clip, p: string): string {
+  const [w, n] = split(p)
+  if (!w) return N(p)
+  if (w === 'text') return T(MOVES.find((x) => x[0] === n)?.[1] ?? TEXT.find((x) => x[0] === n)?.[1] ?? n)
+  const d = owner(c, w)
+  return `${w === 'overlay' ? '' : N(d?.name ?? '') + ': '}${n === 'progress' ? T('Progress') : N(d?.params.find((x) => x.id === n)?.name ?? n)}`
+}
+/** One number of a clip as a property of its own. */
+export function single(c: Clip, p: string, def = 0, pct = false): Prop { const [a, b] = range(c, p); return { id: p, name: nameOf(c, p), unit: pct ? '%' : '', parts: [part(p, a, b, def, pct ? 100 : 1, 0, pct ? 0 : b - a > 50 ? 1 : 2, pct ? 1 : b - a > 400 ? 1 : (b - a) / 400)] } }
+const fxProps = (c: Clip, w: string): Prop[] => (owner(c, w)?.params ?? []).filter((x) => x.kind !== 'asset').map((x) => (x.kind === 'num' ? { ...single(c, `${w}.${x.id}`, x.default as number), name: N(x.name) } : { id: `${w}.${x.id}`, name: N(x.name), unit: '', parts: [], kind: x.kind as 'color' | 'choice', choices: x.choices }))
+export const base = (c: Clip, e: Effect | undefined, p: string): Param => (e ? (p === 'intensity' ? e.intensity : (e.params[p] ?? st.def('effect', e.effect)?.params.find((x) => x.id === p)?.default ?? 0)) : p.includes('.') ? inner(c, p) : p === 'volume' || p === 'pan' ? c.audio[p] : c.transform[p])
 export const keysOf = (c: Clip, e: Effect | undefined, p: string): Key[] => (e ? e.keyframes : c.keyframes)?.[p] ?? []
 export const local = (c: Clip) => Math.round(S.t) - c.start
 export const val = (c: Clip, e: Effect | undefined, p: string): number => { const k = keysOf(c, e, p); return k.length ? interp(k, local(c)) : (base(c, e, p) as number) }
@@ -59,6 +93,14 @@ export function groups(c: Clip): Group[] {
         { id: 'rotation', name: T('Rotation'), unit: '°', parts: [part('rotation', -36000, 36000, 0)] }, op] })
       if (S.mode !== 'easy') o.push({ id: 'crop', name: T('Crop'), open: false, props: ([['crop_l', 'Left'], ['crop_t', 'Top'], ['crop_r', 'Right'], ['crop_b', 'Bottom']] as const).map(([p, l]) => ({ id: p, name: T(l), unit: '%', parts: [part(p, 0, 0.99, 0, 100)] })) })
     }
+    const t = c.content.type === 'text' ? c.content.text : null
+    if (t) {
+      const on = { in: t.anim_in.kind, in_amount: t.anim_in.kind, out: t.anim_out.kind, out_amount: t.anim_out.kind, loop_amount: t.anim_loop } as Record<string, string>
+      o.push({ id: 'ta', name: T('Text animation'), open: true, props: MOVES.filter(([n]) => on[n] !== 'none').map(([n, l]) => ({ ...single(c, 'text.' + n, 1, n === 'in' || n === 'out'), name: T(l) })) })
+      o.push({ id: 'ts', name: T('Text style'), open: false, props: TEXT.map(([n, l, d, u]) => ({ ...single(c, 'text.' + n, d, !!u), name: T(l) })) })
+    }
+    if (c.content.type === 'overlay') o.push({ id: 'ov', name: T('Overlay'), open: true, props: fxProps(c, 'overlay') })
+    for (const w of ['in', 'out']) if (edgeOf(c, w)) o.push({ id: 'tr' + w, name: `${T('Transition')}: ${N(owner(c, w)?.name ?? '')}`, open: true, props: [{ ...single(c, w + '.progress', 1, true), name: T('Progress') }, ...fxProps(c, w)] })
     for (const e of c.effects) {
       const d = st.def('effect', e.effect)
       if (!d) continue
@@ -141,30 +183,45 @@ export function reveal(what: Reveal) {
 
 // ---- changing values ----
 const ref = (c: Clip, q: Prop, p: string) => ({ clip_id: c.id, effect_id: q.e?.id, prop: p })
-const plain = (c: Clip, e: Effect | undefined, v: Record<string, Param>): Cmd => {
-  if (!e) { const patch: any = {}; for (const [p, x] of Object.entries(v)) { const w = p === 'volume' || p === 'pan' ? 'audio' : 'transform'; patch[w] = { ...patch[w], [p]: x } } return { op: 'patch_clip', id: c.id, patch } }
+const plain = (c: Clip, e: Effect | undefined, v: Record<string, Param>): Cmd[] => {
+  if (!e) {
+    const patch: any = {}, edges: Record<string, any> = {}
+    for (const [p, x] of Object.entries(v)) {
+      const [o, n] = split(p)
+      if (progress[p]) continue
+      if (o === 'text') { const a = n === 'in_amount' ? 'anim_in' : n === 'out_amount' ? 'anim_out' : null, old = patch.content?.text ?? {}; patch.content = { text: a ? { ...old, [a]: { amount: x } } : { ...old, [n]: x } }; continue }
+      if (o === 'overlay') { patch.content = { params: { ...patch.content?.params, [n]: x } }; continue }
+      if (o) { edges[o] = { ...edges[o], [n]: x }; continue }
+      const w = p === 'volume' || p === 'pan' ? 'audio' : 'transform'; patch[w] = { ...patch[w], [p]: x }
+    }
+    return [...(Object.keys(patch).length ? [{ op: 'patch_clip', id: c.id, patch }] : []), ...Object.entries(edges).map(([w, x]) => ({ op: 'set_transition', clip_id: c.id, edge: w === 'in' ? 'start' : 'end', transition: { ...edgeOf(c, w), params: { ...edgeOf(c, w).params, ...x } } }))]
+  }
   const { intensity, ...params } = v
-  return { op: 'update_effect', clip_id: c.id, effect_id: e.id, ...(intensity !== undefined ? { intensity } : {}), ...(Object.keys(params).length ? { params } : {}) }
+  return [{ op: 'update_effect', clip_id: c.id, effect_id: e.id, ...(intensity !== undefined ? { intensity } : {}), ...(Object.keys(params).length ? { params } : {}) }]
 }
 const place = (c: Clip) => st.clamp(local(c), 0, c.duration)
 export function put(c: Clip, q: Prop, v: Record<string, Param>) {
   const cmds: Cmd[] = [], free: Record<string, Param> = {}
-  const many = !q.e && S.sel.includes(c.id) ? S.selected.filter((x) => st.visual(x) === st.visual(c)) : [c]
+  const many = !q.e && !q.id.includes('.') && S.sel.includes(c.id) ? S.selected.filter((x) => st.visual(x) === st.visual(c)) : [c]
   if (many.length > 1 && q.parts.length) {
     // The same change on every selected layer: by the same amount for position, to the same value otherwise.
-    for (const x of many) { const own: Record<string, Param> = {}; for (const [p, n] of Object.entries(v)) { const part = q.parts.find((a) => a.p === p)!, to = p === 'x' || p === 'y' ? st.clamp(val(x, undefined, p) + (n as number) - val(c, undefined, p), part.min, part.max) : n, l = keysOf(x, undefined, p); if (l.length) { const k = near(l, place(x)); cmds.push({ op: 'set_keyframe', clip_id: x.id, prop: p, t: k?.t ?? place(x), v: to, ease: k?.ease ?? 'ease_in_out' }) } else own[p] = to } if (Object.keys(own).length) cmds.push(plain(x, undefined, own)) }
+    for (const x of many) { const own: Record<string, Param> = {}; for (const [p, n] of Object.entries(v)) { const part = q.parts.find((a) => a.p === p)!, to = p === 'x' || p === 'y' ? st.clamp(val(x, undefined, p) + (n as number) - val(c, undefined, p), part.min, part.max) : n, l = keysOf(x, undefined, p); if (l.length) { const k = near(l, place(x)); cmds.push({ op: 'set_keyframe', clip_id: x.id, prop: p, t: k?.t ?? place(x), v: to, ease: k?.ease ?? 'ease_in_out' }) } else own[p] = to } if (Object.keys(own).length) cmds.push(...plain(x, undefined, own)) }
   } else {
     for (const [p, x] of Object.entries(v)) { const l = keysOf(c, q.e, p); if (l.length) { const k = near(l, place(c)); cmds.push({ op: 'set_keyframe', ...ref(c, q, p), t: k?.t ?? place(c), v: x, ease: k?.ease ?? 'ease_in_out' }) } else free[p] = x }
-    if (Object.keys(free).length) cmds.push(plain(c, q.e, free))
+    // Setting how far an automatic animation has come turns it into keyframes first.
+    for (const p of Object.keys(free)) if (!q.e && progress[p]) cmds.push({ op: 'animation_keys', clip_id: c.id, part: progress[p], on: true }, { op: 'set_keyframe', clip_id: c.id, prop: p, t: place(c), v: free[p], ease: 'linear' })
+    if (Object.keys(free).length) cmds.push(...plain(c, q.e, free))
   }
-  st.live(`l:${c.id}:${q.e?.id ?? ''}:${q.id}`, cmds, q.e ? 'Change effect' : q.id === 'volume' || q.id === 'pan' ? 'Sound' : 'Transform')
+  st.live(`l:${c.id}:${q.e?.id ?? ''}:${q.id}`, cmds, q.e ? 'Change effect' : /^text|^overlay/.test(q.id) ? (q.id[0] === 't' ? 'Change title' : 'Change overlay') : q.id.includes('.') ? 'Transition' : q.id === 'volume' || q.id === 'pan' ? 'Sound' : 'Transform')
 }
 /** The stopwatch: start animating with a keyframe here, or drop all keyframes and keep the value of now. */
 export function stopwatch(c: Clip, q: Prop) {
-  if (keyed(c, q)) return st.edit([...q.parts.filter((x) => keysOf(c, q.e, x.p).length).map((x) => ({ op: 'clear_keyframes', ...ref(c, q, x.p) })), plain(c, q.e, Object.fromEntries(q.parts.map((x) => [x.p, val(c, q.e, x.p)])))], 'Remove keyframes')
+  if (!q.e && progress[q.id]) return st.edit({ op: 'animation_keys', clip_id: c.id, part: progress[q.id], on: !keyed(c, q) })
+  if (keyed(c, q)) return st.edit([...q.parts.filter((x) => keysOf(c, q.e, x.p).length).map((x) => ({ op: 'clear_keyframes', ...ref(c, q, x.p) })), ...plain(c, q.e, Object.fromEntries(q.parts.map((x) => [x.p, val(c, q.e, x.p)])))], 'Remove keyframes')
   return st.edit(q.parts.map((x) => ({ op: 'set_keyframe', ...ref(c, q, x.p), t: place(c), v: val(c, q.e, x.p), ease: 'ease_in_out' })), 'Add keyframe')
 }
 export function toggleKey(c: Clip, q: Prop) {
+  if (!q.e && progress[q.id] && !keyed(c, q)) return stopwatch(c, q)
   const at = place(c), here = q.parts.filter((x) => near(keysOf(c, q.e, x.p), at))
   if (here.length) return st.edit(here.map((x) => ({ op: 'remove_keyframe', ...ref(c, q, x.p), t: near(keysOf(c, q.e, x.p), at)!.t })), 'Remove keyframe')
   return st.edit(q.parts.map((x) => ({ op: 'set_keyframe', ...ref(c, q, x.p), t: at, v: val(c, q.e, x.p), ease: 'ease_in_out' })), 'Add keyframe')
@@ -175,7 +232,7 @@ export function jump(c: Clip, q: Prop, d: 1 | -1) {
 }
 export function reset(c: Clip, g: Group) {
   const ps = g.props.flatMap((q) => q.parts), clear = ps.filter((x) => keysOf(c, g.e, x.p).length).map((x) => ({ op: 'clear_keyframes', clip_id: c.id, effect_id: g.e?.id, prop: x.p }))
-  return st.edit([...clear, g.e ? { op: 'update_effect', clip_id: c.id, effect_id: g.e.id, intensity: 1, params: st.defaults(g.def!) } : plain(c, undefined, Object.fromEntries(ps.map((x) => [x.p, x.def])))], g.e ? 'Reset effect' : 'Reset transform')
+  return st.edit([...clear, ...(g.e ? [{ op: 'update_effect', clip_id: c.id, effect_id: g.e.id, intensity: 1, params: st.defaults(g.def!) }] : plain(c, undefined, Object.fromEntries(ps.map((x) => [x.p, x.def]))))], g.e ? 'Reset effect' : g.id === 'xf' ? 'Reset transform' : 'Reset')
 }
 
 // ---- keyframes as things ----

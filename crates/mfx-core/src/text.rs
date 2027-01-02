@@ -343,6 +343,9 @@ pub struct Unit {
     pub word: usize,
     /// Read from right to left.
     pub rtl: bool,
+    /// Font and baseline of the first letter, for drawing another in its place.
+    first: (usize, f32),
+    upper: bool,
 }
 pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
     let ranges: Vec<Range<usize>> = match unit {
@@ -353,12 +356,14 @@ pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
     };
     let faces: Vec<_> = l.fonts.iter().map(|f| f.face()).collect();
     let mut pens: Vec<PathBuilder> = ranges.iter().map(|_| PathBuilder::new()).collect();
+    let mut first: Vec<Option<(usize, f32)>> = vec![None; ranges.len()];
     for g in l.lines.iter().flat_map(|l| &l.glyphs) {
         let i = ranges.partition_point(|r| r.end <= g.cluster);
         if i >= ranges.len() || g.cluster < ranges[i].start {
             continue;
         }
         if let Some(f) = &faces[g.font] {
+            first[i].get_or_insert((g.font, g.y));
             let mut p = Pen(std::mem::take(&mut pens[i]), g.x, g.y, l.size / f.units_per_em() as f32);
             f.outline_glyph(ttf_parser::GlyphId(g.id), &mut p);
             pens[i] = p.0;
@@ -366,10 +371,11 @@ pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
     }
     pens.into_iter()
         .zip(ranges)
-        .filter_map(|(p, r)| {
+        .zip(first)
+        .filter_map(|((p, r), first)| {
             let path = p.finish()?;
             let b = path.bounds();
-            Some(Unit { center: ((b.left() + b.right()) / 2.0, (b.top() + b.bottom()) / 2.0), word: l.words.partition_point(|w| w.end <= r.start), rtl: l.text[r].chars().find(|c| c.is_alphabetic()).map_or(l.rtl, is_arabic), path })
+            Some(Unit { center: ((b.left() + b.right()) / 2.0, (b.top() + b.bottom()) / 2.0), word: l.words.partition_point(|w| w.end <= r.start), first: first?, upper: !l.text[r.clone()].chars().any(char::is_lowercase), rtl: l.text[r].chars().find(|c| c.is_alphabetic()).map_or(l.rtl, is_arabic), path })
         })
         .collect()
 }
@@ -378,51 +384,133 @@ pub fn units(l: &Layout, unit: &str) -> Vec<Unit> {
 struct Pose {
     dx: f32,
     dy: f32,
-    scale: f32,
+    sx: f32,
+    sy: f32,
     rot: f32,
+    /// Lean, as the sideways shift for one unit of height.
+    skew: f32,
     alpha: f32,
+    /// Red and cyan copies to the sides.
     split: f32,
     /// How much of the shape is written, in reading direction.
     drawn: f32,
+    /// Softness along x and y.
+    bx: f32,
+    by: f32,
+    /// Size of the rips along the edges.
+    tear: f32,
+    /// Grow from the foot of the letter, not from its middle.
+    foot: bool,
+    /// Show another letter.
+    swap: u32,
 }
-const REST: Pose = Pose { dx: 0.0, dy: 0.0, scale: 1.0, rot: 0.0, alpha: 1.0, split: 0.0, drawn: 1.0 };
+const REST: Pose = Pose { dx: 0.0, dy: 0.0, sx: 1.0, sy: 1.0, rot: 0.0, skew: 0.0, alpha: 1.0, split: 0.0, drawn: 1.0, bx: 0.0, by: 0.0, tear: 0.0, foot: false, swap: 0 };
+impl Pose {
+    fn and(self, q: Pose) -> Pose {
+        Pose { dx: self.dx + q.dx, dy: self.dy + q.dy, sx: self.sx * q.sx, sy: self.sy * q.sy, rot: self.rot + q.rot, skew: self.skew + q.skew, alpha: self.alpha * q.alpha, split: self.split.max(q.split), drawn: self.drawn.min(q.drawn), bx: self.bx.max(q.bx), by: self.by.max(q.by), tear: self.tear.max(q.tear), foot: self.foot || q.foot, swap: self.swap.max(q.swap) }
+    }
+}
+
+/// Entrances; played backwards they are exits.
+pub const ANIMS: &[&str] = &["fade", "blur", "evaporate", "foggy", "rise", "slide_up", "slide_down", "slide_side", "swoop", "grow", "pop", "drop", "zoom", "slam", "turn", "spin", "tracking", "isolate", "write", "wipe", "typewriter", "decode", "exposure", "glitch", "tear", "explode"];
+/// Movements that go on while the title is on screen.
+pub const LOOPS: &[&str] = &["pulse", "wave", "float", "sway", "drift", "shake", "flicker", "exposure", "torn"];
 
 fn rnd(i: usize, s: u32) -> f32 {
     let x = crate::media::fnv(&[(i as u32).to_le_bytes(), s.to_le_bytes()].concat());
     (x >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// `x`: 0 = hidden, 1 = at rest.
-fn pose(a: &TextAnim, x: f32, i: usize, u: &Unit, size: f32, rtl: bool, t: f64) -> Pose {
+/// Comes to rest with one small swing past the end.
+fn settle(x: f32) -> f32 {
+    1.0 - (1.0 - x).powi(4) * (x * 7.5).cos()
+}
+/// Where one letter, word or line is on its way in. `x`: 0 = hidden, 1 = at rest. `mid`: centre of the block.
+#[allow(clippy::too_many_arguments)]
+fn pose(a: &TextAnim, x: f32, i: usize, n: usize, u: &Unit, mid: f32, size: f32, rtl: bool, t: f64) -> Pose {
+    if x >= 1.0 {
+        return REST;
+    }
     let amt = a.amount as f32;
-    let out = |e: Ease| e.apply(x as f64) as f32;
-    let e = out(Ease::EaseOut);
+    let left = 1.0 - x;
+    let e = Ease::EaseOut.apply(x as f64) as f32;
     let far = 1.0 - e;
+    let snap = left.powi(4);
     let fade = (x * 2.0).min(1.0);
+    let soft = x * x * (3.0 - 2.0 * x);
+    let lead = if rtl { 1.0 } else { -1.0 };
+    let on = if x > 0.0 { 1.0 } else { 0.0 };
+    let clock = |fps: f64| (t * fps) as u32;
     match a.kind.as_str() {
-        "fade" | "blur" | "wipe" => Pose { alpha: if a.kind == "wipe" { 1.0 } else { x }, ..REST },
-        "write" => Pose { drawn: x, alpha: if x > 0.0 { 1.0 } else { 0.0 }, ..REST },
-        "slide_up" => Pose { dy: far * size * amt, alpha: fade, ..REST },
-        "slide_down" => Pose { dy: -far * size * amt, alpha: fade, ..REST },
+        "fade" => Pose { alpha: soft, bx: size * 0.06 * left * amt, by: size * 0.06 * left * amt, ..REST },
+        "blur" => Pose { alpha: x, bx: size * 0.4 * left * amt, by: size * 0.4 * left * amt, sx: 1.0 + 0.08 * far, sy: 1.0 + 0.08 * far, ..REST },
+        // Letters condense out of the air, each at its own moment.
+        "evaporate" => Pose { alpha: soft, bx: size * 0.5 * left * amt, by: size * 0.5 * left * amt, dy: -size * 0.28 * left * left * amt, sx: 1.0 + 0.2 * left, sy: 1.0 + 0.2 * left, ..REST },
+        "foggy" => Pose { alpha: (x * 1.6).min(1.0), bx: size * 3.0 * left * left * amt, dx: lead * size * 0.9 * left * left * amt, ..REST },
+        "rise" => Pose { dy: size * 3.2 * snap * amt, by: size * 1.3 * snap * amt, alpha: (x * 5.0).min(1.0), ..REST },
+        "slide_up" => Pose { dy: (1.0 - settle(x)) * size * amt, by: size * 0.5 * snap * amt, alpha: fade, ..REST },
+        "slide_down" => Pose { dy: -(1.0 - settle(x)) * size * amt, by: size * 0.5 * snap * amt, alpha: fade, ..REST },
         // Enters from the side reading starts on.
-        "slide_side" => Pose { dx: far * size * 1.5 * amt * if rtl { 1.0 } else { -1.0 }, alpha: fade, ..REST },
-        "pop" => Pose { scale: out(Ease::Back).max(0.0), alpha: (x * 4.0).min(1.0), ..REST },
-        "zoom" => Pose { scale: 1.0 + far * 2.0 * amt, alpha: x, ..REST },
-        "typewriter" => Pose { alpha: if x > 0.0 { 1.0 } else { 0.0 }, ..REST },
-        "spin" => Pose { rot: far * -120.0 * amt, scale: e.max(0.01), alpha: fade, ..REST },
-        "drop" => Pose { dy: -(1.0 - out(Ease::Bounce)) * size * 2.5 * amt, alpha: (x * 5.0).min(1.0), ..REST },
+        "slide_side" => Pose { dx: (1.0 - settle(x)) * size * 1.5 * amt * lead, bx: size * 0.8 * snap * amt, skew: 0.35 * snap * lead * amt, alpha: fade, ..REST },
+        // Small letters climb a curve onto the line.
+        "swoop" => { let s = 0.18 + 0.82 * e; Pose { dy: size * 0.8 * far * amt, dx: -lead * size * 0.25 * far * amt, sx: s, sy: s, rot: -lead * 38.0 * far * amt, alpha: (x * 5.0).min(1.0), ..REST } }
+        "grow" => { let s = (1.0 - (1.0 - x).powi(3) * (x * 6.0).cos()).max(0.02); Pose { sx: s, sy: s, alpha: on, foot: true, ..REST } }
+        "pop" => {
+            let (s, w) = (Ease::Back.apply(x as f64).max(0.01) as f32, (x * 9.4).sin() * left * left * amt);
+            Pose { sx: s * (1.0 + 0.3 * w), sy: s * (1.0 - 0.3 * w), rot: 9.0 * w * if i % 2 == 0 { 1.0 } else { -1.0 }, alpha: (x * 4.0).min(1.0), ..REST }
+        }
+        "drop" => {
+            let y = (1.0 - Ease::Bounce.apply(x as f64)) as f32;
+            // Flattened for a moment where it hits the line.
+            let hit = (1.0 - (x - 0.37).abs() * 9.0).max(0.0) * 0.28 * amt;
+            Pose { dy: -y * size * 2.5 * amt, by: if x < 0.36 { size * 0.5 * x * 2.7 } else { 0.0 }, sx: 1.0 + hit, sy: 1.0 - hit, foot: hit > 0.0, alpha: (x * 5.0).min(1.0), ..REST }
+        }
+        "zoom" => { let s = 1.0 + far * 2.0 * amt; Pose { sx: s, sy: s, bx: size * 0.16 * far * amt, by: size * 0.16 * far * amt, alpha: x, ..REST } }
+        // Thrown at the screen from close by; shakes where it lands.
+        "slam" => {
+            let (s, land) = (1.0 + left.powi(5) * 6.0 * amt, if x > 0.3 { left * left } else { 0.0 });
+            let j = |k: u32| (rnd(i, clock(30.0) + k) - 0.5) * size * 0.3 * land * amt;
+            Pose { sx: s, sy: s, rot: -16.0 * snap * amt + (rnd(i, clock(30.0) + 9) - 0.5) * 10.0 * land * amt, dx: j(1), dy: j(2), bx: size * 0.5 * snap, by: size * 0.5 * snap, split: size * 0.12 * land * amt, tear: size * 0.25 * land * amt, alpha: (x * 6.0).min(1.0), ..REST }
+        }
+        // Turns over like a sign, showing its back once.
+        "turn" => {
+            let r = (200.0 * (1.0 - settle(x)) * amt).to_radians();
+            let c = r.cos();
+            Pose { sy: if c.abs() < 0.03 { 0.03 } else { c }, sx: 1.0 - 0.12 * r.sin().abs(), skew: 0.3 * r.sin(), by: size * 0.1 * snap, alpha: (x * 5.0).min(1.0), ..REST }
+        }
+        "spin" => { let s = settle(x).max(0.01); Pose { rot: (1.0 - settle(x)) * -160.0 * amt, sx: s, sy: s, bx: size * 0.2 * snap, by: size * 0.2 * snap, alpha: fade, ..REST } }
+        // Spread letters draw together.
+        "tracking" => Pose { dx: (u.center.0 - mid) * 0.8 * far * amt, bx: size * 0.18 * far * amt, alpha: soft, ..REST },
+        // One letter is there before all others, and stays after them.
+        "isolate" => if i == n / 2 { Pose { alpha: (x * 8.0).min(1.0), ..REST } } else { let y = ((x - 0.45) / 0.55).max(0.0); Pose { alpha: y, bx: size * 0.1 * (1.0 - y) * amt, ..REST } },
+        "wipe" => REST,
+        "write" => Pose { drawn: x, alpha: on, ..REST },
+        "typewriter" => { let s = 1.0 + 0.22 * left * amt; Pose { sx: s, sy: s, alpha: on, foot: true, ..REST } }
+        "decode" => Pose { swap: if x < 0.85 { clock(14.0) * 2 + 1 } else { 0 }, alpha: on * (0.2 + 0.8 * x), ..REST },
+        "exposure" => { let f = rnd(i, clock(15.0)); Pose { alpha: on * (x * x + (1.0 - x * x) * if f > 0.45 { f } else { 0.06 }), bx: size * 0.05 * left, by: size * 0.05 * left, ..REST } }
         "explode" => {
-            let (cx, cy) = u.center;
-            let k = far * 2.6 * amt;
-            Pose { dx: cx * k + (rnd(i, 1) - 0.5) * size * 4.0 * k, dy: cy * k + (rnd(i, 2) - 0.5) * size * 5.0 * k, rot: (rnd(i, 3) - 0.5) * 400.0 * far * amt, alpha: fade, ..REST }
+            // A burst, then a slow drift.
+            let k = left.powf(0.4) * amt;
+            let s = |q: u32| (rnd(i, q) - 0.5) * 2.0;
+            Pose { dx: (u.center.0 - mid) * 0.5 * k + s(1) * size * 1.5 * k, dy: u.center.1 * 0.5 * k + s(2) * size * 2.0 * k, rot: s(3) * 260.0 * k, sx: 1.0 - 0.25 * k.min(1.0), sy: 1.0 - 0.25 * k.min(1.0), bx: size * 0.6 * (-left * 16.0).exp(), by: size * 0.6 * (-left * 16.0).exp(), alpha: (x * 1.5).min(1.0), ..REST }
         }
         "glitch" => {
-            let f = (t * 24.0) as u32;
-            let on = if x < 1.0 { 1.0 } else { 0.0 };
-            Pose { dx: (rnd(i, f) - 0.5) * size * 0.8 * far * amt, dy: 0.0, split: on * (rnd(i, f + 77) * 0.12 + 0.03) * size * amt, alpha: if rnd(i, f + 9) < x + 0.15 { 1.0 } else { 0.0 }, ..REST }
+            let f = clock(24.0);
+            let jump = if rnd(i, f + 31) > 0.5 { 1.0 } else { 0.25 };
+            Pose { dx: (rnd(i, f) - 0.5) * size * 0.8 * far * amt * jump, split: (rnd(i, f + 77) * 0.12 + 0.03) * size * amt, tear: size * 0.5 * left * jump * amt, sy: 1.0 + (rnd(i, f + 5) - 0.5) * 0.7 * far * amt, alpha: if rnd(i, f + 9) < x + 0.15 { 1.0 } else { 0.0 }, ..REST }
         }
+        // Smeared, then ripped along the edges until it holds.
+        "tear" => Pose { by: size * 1.6 * snap * amt, tear: size * 0.6 * left * amt, split: size * 0.1 * left * amt, sy: 1.0 + 0.5 * snap * amt, rot: -5.0 * snap * amt, alpha: (x * 7.0).min(1.0), ..REST },
         _ => REST,
     }
+}
+/// Place in the queue: some animations take the letters in no order.
+fn turn_of(kind: &str, i: usize, n: usize) -> usize {
+    if !["evaporate", "exposure", "explode"].contains(&kind) || n < 3 {
+        return i;
+    }
+    let me = rnd(i, 500);
+    (0..n).filter(|&j| rnd(j, 500) < me).count()
 }
 fn stagger(a: &TextAnim, p: f64, i: usize, n: usize) -> f32 {
     let s = a.stagger.clamp(0.0, 0.95) * if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
@@ -438,28 +526,88 @@ fn solid<'a>(c: Color) -> Paint<'a> {
     Paint { shader: Shader::SolidColor(c), anti_alias: true, ..Default::default() }
 }
 
+/// A random letter of the same script where `u` stands.
+fn other(l: &Layout, u: &Unit, seed: u32) -> Option<Path> {
+    let set: Vec<char> = if u.rtl { "ابتجدرسصطعفقكلمنهوي" } else if u.upper { "ABCDEFGHKLMNOPRSTUVXYZ0123456789#%&" } else { "abcdefghknopqrstuvxyz0123456789" }.chars().collect();
+    let f = l.fonts.get(u.first.0)?.face()?;
+    let g = f.glyph_index(set[(rnd(u.center.0 as i32 as usize, seed) * set.len() as f32) as usize % set.len()])?;
+    let mut p = Pen(PathBuilder::new(), 0.0, u.first.1, l.size / f.units_per_em() as f32);
+    f.outline_glyph(g, &mut p);
+    let p = p.0.finish()?;
+    let b = p.bounds();
+    p.transform(Transform::from_translate(u.center.0 - (b.left() + b.right()) / 2.0, 0.0))
+}
+/// Letters grow with their distance from the middle (or shrink, below 0).
+fn lens(p: &Path, half: f32, k: f32) -> Option<Path> {
+    use tiny_skia::PathSegment as S;
+    let m = |q: Point| { let x = (q.x / half).clamp(-1.5, 1.5); let z = if k >= 0.0 { 1.0 + k * x * x } else { 1.0 - k * (1.0 - x * x).max(0.0) }; Point::from_xy(q.x * (1.0 + 0.12 * k * x * x), q.y * z) };
+    let mut b = PathBuilder::new();
+    for s in p.segments() {
+        match s {
+            S::MoveTo(a) => { let a = m(a); b.move_to(a.x, a.y) }
+            S::LineTo(a) => { let a = m(a); b.line_to(a.x, a.y) }
+            S::QuadTo(a, c) => { let (a, c) = (m(a), m(c)); b.quad_to(a.x, a.y, c.x, c.y) }
+            S::CubicTo(a, c, d) => { let (a, c, d) = (m(a), m(c), m(d)); b.cubic_to(a.x, a.y, c.x, c.y, d.x, d.y) }
+            S::Close => b.close(),
+        }
+    }
+    b.finish()
+}
+/// Rip the picture of a letter: rows and columns jump sideways by uneven steps.
+fn rip(pm: &mut Pixmap, amount: f32, px: f32, seed: u32) {
+    let (w, h) = (pm.width() as usize, pm.height() as usize);
+    let src = pm.data().to_vec();
+    // Coarse steps with fine teeth on top, like torn paper.
+    let line = |n: usize, s: u32| -> Vec<f32> {
+        (0..n).map(|i| {
+            let at = |q: f32, k: u32| { let v = i as f32 / (q * px).max(1.0); let (a, f) = (v.floor(), v.fract()); let (r, z) = (rnd(a as usize, s + k), rnd(a as usize + 1, s + k)); r + (z - r) * f * f };
+            let c = at(34.0, 0) - 0.5;
+            (c * c.abs() * 2.2 + (at(9.0, 50) - 0.5) * 0.45 + (at(3.0, 90) - 0.5) * 0.2) * amount
+        }).collect()
+    };
+    let (dx, dy) = (line(h, seed), line(w, seed + 400));
+    for (y, row) in pm.data_mut().chunks_mut(w * 4).enumerate() {
+        for (x, p) in row.chunks_mut(4).enumerate() {
+            let (sx, sy) = (x as f32 + dx[y], y as f32 + dy[x] * 0.7);
+            if sx < 0.0 || sy < 0.0 || sx >= w as f32 || sy >= h as f32 { p.fill(0) } else { let o = (sy as usize * w + sx as usize) * 4; p.copy_from_slice(&src[o..o + 4]) }
+        }
+    }
+}
+
 /// Key that only changes when the drawn result does, so still titles are drawn once.
-pub fn state_key(s: &TextSpec, local: Ticks, dur: Ticks) -> u64 {
-    let moving = (s.anim_in.kind != "none" && local < s.anim_in.duration) || (s.anim_out.kind != "none" && local > dur - s.anim_out.duration) || s.anim_loop != "none" || !s.word_times.is_empty();
+/// `prog`: keyframed progress of the entrance and the exit.
+pub fn state_key(s: &TextSpec, local: Ticks, dur: Ticks, prog: (Option<f64>, Option<f64>)) -> u64 {
+    let moving = (s.anim_in.kind != "none" && prog.0.map_or(local < s.anim_in.duration, |p| p < 1.0)) || (s.anim_out.kind != "none" && prog.1.map_or(local > dur - s.anim_out.duration, |p| p > 0.0)) || s.anim_loop != "none" || !s.word_times.is_empty();
     if moving { local as u64 } else { u64::MAX }
 }
 
 /// Draw text centred in a `w`x`h` transparent premultiplied pixmap.
-pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: u32) -> Pixmap {
+pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, prog: (Option<f64>, Option<f64>), w: u32, h: u32) -> Pixmap {
     let mut pm = Pixmap::new(w.max(1), h.max(1)).unwrap();
     let k = w.min(h) as f32 / 1080.0;
     let base = Transform::from_translate(w as f32 / 2.0, h as f32 / 2.0).pre_scale(k, k);
     let t = secs(local);
     let (ai, ao) = (&spec.anim_in, &spec.anim_out);
-    let pin = if ai.kind == "none" { 1.0 } else { local as f64 / ai.duration.max(1) as f64 };
-    let pout = if ao.kind == "none" { 1.0 } else { (dur - local) as f64 / ao.duration.max(1) as f64 };
+    let pin = if ai.kind == "none" { 1.0 } else { prog.0.unwrap_or(local as f64 / ai.duration.max(1) as f64) };
+    let pout = if ao.kind == "none" { 1.0 } else { prog.1.map_or((dur - local) as f64 / ao.duration.max(1) as f64, |p| 1.0 - p) };
     let rank = |u: &str| ["all", "line", "word", "char"].iter().position(|x| *x == u).unwrap_or(0);
-    let whole = |a: &TextAnim| ["none", "blur", "wipe"].contains(&a.kind.as_str());
-    let mut unit = ["all", "line", "word", "char"][rank(if whole(ai) { "all" } else { &ai.unit }).max(rank(if whole(ao) { "all" } else { &ao.unit }))];
+    fn whole(a: &TextAnim) -> &str {
+        match a.kind.as_str() {
+            "none" | "wipe" => "all",
+            // These are about single letters, whatever was chosen.
+            "decode" | "isolate" => "char",
+            _ => &a.unit,
+        }
+    }
+    let mut unit = ["all", "line", "word", "char"][rank(whole(ai)).max(rank(whole(ao)))];
     if (!spec.word_times.is_empty() || spec.anim_loop == "wave") && rank(unit) < 2 {
         unit = "word";
     }
-    let us = units(l, unit);
+    if ["drift", "exposure"].contains(&spec.anim_loop.as_str()) {
+        unit = "char";
+    }
+    let mut us = units(l, unit);
+    let mid = (l.bounds.left() + l.bounds.right()) / 2.0;
     let n = us.len();
     let size = spec.size as f32;
     let appear = spec.word_mode == "appear" && !spec.word_times.is_empty();
@@ -470,35 +618,49 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
         .enumerate()
         .map(|(i, u)| {
             let word_at = spec.word_times.get(u.word).copied();
-            let mut p = match word_at.filter(|_| appear) {
-                Some(wt) if local < wt => Pose { alpha: 0.0, ..REST },
-                Some(wt) if ai.kind != "none" && local - wt < ai.duration => {
+            // Keyframed: the whole way from 0 to 1 is shared out between the words.
+            let word_x = word_at.filter(|_| appear).map(|wt| prog.0.filter(|_| ai.kind != "none").map_or((local - wt) as f64 / ai.duration.max(1) as f64, |p| p * spec.word_times.len() as f64 - u.word as f64 - 1e-9));
+            let mut p = match word_x {
+                Some(x) if x < 0.0 => Pose { alpha: 0.0, ..REST },
+                Some(x) if ai.kind != "none" && x < 1.0 - 1e-6 => {
                     let (k, m) = in_word[i];
-                    let x = stagger(ai, (local - wt) as f64 / ai.duration.max(1) as f64, k, m);
+                    let x = stagger(ai, x, turn_of(&ai.kind, k, m), m);
                     match ai.kind.as_str() {
                         // These act on the whole block otherwise; here the word does it by itself.
                         "wipe" => Pose { drawn: x, ..REST },
-                        "blur" => Pose { alpha: x, scale: 1.0 + 0.2 * (1.0 - x) * ai.amount as f32, ..REST },
-                        _ => pose(ai, x, i, u, size, l.rtl, t),
+                        "isolate" => pose(ai, x, k, m, u, u.center.0, size, l.rtl, t),
+                        _ => pose(ai, x, i, n, u, mid, size, l.rtl, t),
                     }
                 }
-                None if pin < 1.0 => pose(ai, stagger(ai, pin, i, n), i, u, size, l.rtl, t),
+                None if pin < 1.0 => pose(ai, stagger(ai, pin, turn_of(&ai.kind, i, n), n), i, n, u, mid, size, l.rtl, t),
                 _ => REST,
             };
             if pout < 1.0 {
-                let q = pose(ao, stagger(ao, pout, n - 1 - i, n), i, u, size, l.rtl, t);
-                p = Pose { dx: p.dx + q.dx, dy: p.dy + q.dy, scale: p.scale * q.scale, rot: p.rot + q.rot, alpha: p.alpha * q.alpha, split: p.split.max(q.split), drawn: p.drawn.min(q.drawn) };
+                p = p.and(pose(ao, stagger(ao, pout, turn_of(&ao.kind, n - 1 - i, n), n), i, n, u, mid, size, l.rtl, t));
             }
             let (amt, sp) = (spec.loop_amount as f32, spec.loop_speed);
             let ph = (t * sp * std::f64::consts::TAU) as f32;
             match spec.anim_loop.as_str() {
-                "pulse" => p.scale *= 1.0 + 0.06 * amt * ph.sin(),
+                "pulse" => { let s = 1.0 + 0.06 * amt * ph.sin(); p.sx *= s; p.sy *= s }
                 "wave" => p.dy += size * 0.16 * amt * (ph + i as f32 * 0.7).sin(),
                 "float" => p.dy += size * 0.1 * amt * (ph * 0.5).sin(),
                 "shake" => {
                     let f = (t * 24.0 * sp) as u32;
                     p.dx += (rnd(i, f) - 0.5) * size * 0.08 * amt;
                     p.dy += (rnd(i, f + 5) - 0.5) * size * 0.08 * amt;
+                }
+                "sway" => p.rot += 4.0 * amt * (ph * 0.5 + i as f32 * 0.6).sin(),
+                // Letters slowly part for as long as the title is there.
+                "drift" => p.dx += (u.center.0 - mid) * 0.07 * amt * (t * sp) as f32,
+                // Single letters dim and recover, as if the light were failing.
+                "exposure" => {
+                    let v = t * 7.0 * sp;
+                    let (a, b, f) = (rnd(i, v as u32 + 800), rnd(i, v as u32 + 801), v.fract() as f32);
+                    p.alpha *= 1.0 - (0.75 * amt).min(1.0) * ((a + (b - a) * f - 0.45) * 1.8).clamp(0.0, 1.0);
+                }
+                "torn" => {
+                    p.tear = p.tear.max(size * 0.14 * amt);
+                    p.split = p.split.max(size * 0.03 * amt);
                 }
                 "flicker" => p.alpha *= 1.0 - 0.6 * amt.min(1.6) * if rnd(0, (t * 18.0 * sp) as u32) > 0.72 { 1.0 } else { 0.0 },
                 _ => {}
@@ -508,12 +670,23 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
                 if d < 0.0 {
                     p.alpha *= 0.45;
                 } else {
-                    p.scale *= 1.0 + 0.12 * (-d * 9.0).exp() as f32;
+                    let s = 1.0 + 0.12 * (-d * 9.0).exp() as f32;
+                    p.sx *= s;
+                    p.sy *= s;
                 }
             }
             p
         })
         .collect();
+    for (u, p) in us.iter_mut().zip(&poses).filter(|(_, p)| p.swap > 0 && p.alpha > 0.0) {
+        if let Some(q) = other(l, u, p.swap) { u.path = q }
+    }
+    if spec.lens != 0.0 {
+        for u in &mut us {
+            if let Some(q) = lens(&u.path, l.bounds.width() / 2.0 + 1.0, spec.lens as f32) { u.path = q }
+        }
+    }
+    let us = us;
     let loose: Vec<Transform> = if spec.scatter <= 0.0 { vec![] } else {
         let k = spec.scatter.min(1.0) as f32;
         units(l, "word").iter().map(|u| {
@@ -525,7 +698,8 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
     let place = |i: usize| {
         let (p, c) = (poses[i], us[i].center);
         let base = loose.get(us[i].word).map_or(base, |t| base.pre_concat(*t));
-        base.pre_translate(c.0 + p.dx, c.1 + p.dy).pre_rotate(p.rot).pre_scale(p.scale, p.scale).pre_translate(-c.0, -c.1)
+        let c = if p.foot { (if us[i].rtl { us[i].path.bounds().right() } else { us[i].path.bounds().left() }, us[i].path.bounds().bottom()) } else { c };
+        base.pre_translate(c.0 + p.dx, c.1 + p.dy).pre_rotate(p.rot).pre_concat(Transform::from_row(p.sx, 0.0, p.skew * p.sx, p.sy, 0.0, 0.0)).pre_translate(-c.0, -c.1)
     };
     let stroke = Stroke { width: spec.stroke_width as f32 * 2.0, line_join: tiny_skia::LineJoin::Round, line_cap: tiny_skia::LineCap::Round, ..Default::default() };
     let b = l.bounds;
@@ -560,59 +734,37 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
         }
     }
     // Soft passes are drawn at half size: they are blurred anyway.
-    let mut soft = |col: &str, op: f32, blur: f32, dx: f32, dy: f32, times: u32| {
+    let mut soft = |col: &str, op: f32, blur: f32, dx: f32, dy: f32, z: f32, times: u32| {
         let (sw, sh) = ((w / 2).max(1), (h / 2).max(1));
         let mut s = Pixmap::new(sw, sh).unwrap();
         for i in 0..n {
             if poses[i].alpha > 0.0 {
-                let tr = place(i).post_translate(dx * k, dy * k).post_scale(0.5, 0.5);
-                let c = solid(color(col, poses[i].alpha));
-                let m = pen(i, place(i).post_scale(0.5, 0.5), sw, sh);
+                let (hx, hy) = (w as f32 / 2.0, h as f32 / 2.0);
+                let tr = place(i).post_translate(-hx, -hy).post_scale(z, z).post_translate(hx + dx * k, hy + dy * k).post_scale(0.5, 0.5);
+                // A letter that is still soft throws less light.
+                let haze = 1.0 / (1.0 + (poses[i].bx + poses[i].by) / size * 3.0);
+                let c = solid(color(col, poses[i].alpha * haze));
+                let m = pen(i, tr, sw, sh);
                 s.fill_path(&us[i].path, &c, FillRule::Winding, tr, m.as_ref());
                 if spec.stroke_width > 0.0 {
                     s.stroke_path(&us[i].path, &c, &stroke, tr, m.as_ref());
                 }
             }
         }
-        box_blur(&mut s, (blur * k / 2.0 * 0.6).round() as usize);
+        let r = (blur * k / 2.0 * 0.6).round() as usize;
+        box_blur(&mut s, r, r);
         for j in 0..times {
             let paint = PixmapPaint { opacity: (op - j as f32).clamp(0.0, 1.0), quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
             pm.draw_pixmap(0, 0, s.as_ref(), &paint, Transform::from_scale(w as f32 / sw as f32, h as f32 / sh as f32), None);
         }
     };
     if spec.shadow_opacity > 0.0 {
-        soft(&spec.shadow_color, spec.shadow_opacity as f32, spec.shadow_blur as f32, spec.shadow_x as f32, spec.shadow_y as f32, 1);
+        soft(&spec.shadow_color, spec.shadow_opacity as f32, spec.shadow_blur as f32, spec.shadow_x as f32, spec.shadow_y as f32, spec.shadow_scale as f32, 1);
     }
     if spec.glow > 0.0 {
         let g = spec.glow as f32;
-        soft(&spec.glow_color, g, spec.glow_radius as f32 * 2.0, 0.0, 0.0, (g.ceil() as u32).clamp(1, 4));
-        soft(&spec.glow_color, g, spec.glow_radius as f32 * 0.6, 0.0, 0.0, 1);
-    }
-    if spec.extrude > 0.0 {
-        let d = spec.extrude as f32;
-        let (sx, sy) = ((spec.extrude_angle as f32).to_radians().cos(), (spec.extrude_angle as f32).to_radians().sin());
-        let steps = ((d * k).ceil() as i32).clamp(1, 200);
-        let c = parse_color(&spec.extrude_color).unwrap_or([0.2; 3]);
-        for s in (1..=steps).rev() {
-            let f = s as f32 / steps as f32;
-            let sh = 1.0 - 0.55 * f; // darker towards the back
-            for i in 0..n {
-                let col = Color::from_rgba(c[0] * sh, c[1] * sh, c[2] * sh, poses[i].alpha.clamp(0.0, 1.0)).unwrap();
-                let tr = place(i).post_translate(sx * d * f * k, sy * d * f * k);
-                let m = pen(i, tr, w, h);
-                if spec.stroke_width > 0.0 {
-                    pm.stroke_path(&us[i].path, &solid(col), &stroke, tr, m.as_ref());
-                }
-                pm.fill_path(&us[i].path, &solid(col), FillRule::Winding, tr, m.as_ref());
-            }
-        }
-    }
-    if spec.stroke_width > 0.0 {
-        for i in 0..n {
-            if poses[i].alpha > 0.0 {
-                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, poses[i].alpha)), &stroke, place(i), pen(i, place(i), w, h).as_ref());
-            }
-        }
+        soft(&spec.glow_color, g, spec.glow_radius as f32 * 2.0, 0.0, 0.0, 1.0, (g.ceil() as u32).clamp(1, 4));
+        soft(&spec.glow_color, g, spec.glow_radius as f32 * 0.6, 0.0, 0.0, 1.0, 1);
     }
     let grad = |alpha: f32| -> Option<Shader> {
         if spec.gradient.len() < 2 {
@@ -626,14 +778,43 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
         let stops = st.iter().map(|s| GradientStop::new(s.at as f32, color(&s.color, alpha))).collect();
         LinearGradient::new(Point::from_xy(-dx * r, -dy * r), Point::from_xy(dx * r, dy * r), stops, SpreadMode::Pad, Transform::identity())
     };
-    for i in 0..n {
+    // Depth, outline and fill of some letters. `last` moves them onto a smaller picture.
+    let body = |pm: &mut Pixmap, which: &[usize], last: Transform| {
+        let (w, h) = (pm.width(), pm.height());
+    if spec.extrude > 0.0 {
+        let d = spec.extrude as f32;
+        let (sx, sy) = ((spec.extrude_angle as f32).to_radians().cos(), (spec.extrude_angle as f32).to_radians().sin());
+        let steps = ((d * k).ceil() as i32).clamp(1, 200);
+        let c = parse_color(&spec.extrude_color).unwrap_or([0.2; 3]);
+        for s in (1..=steps).rev() {
+            let f = s as f32 / steps as f32;
+            let sh = 1.0 - 0.55 * f; // darker towards the back
+            for &i in which {
+                let col = Color::from_rgba(c[0] * sh, c[1] * sh, c[2] * sh, poses[i].alpha.clamp(0.0, 1.0)).unwrap();
+                let tr = place(i).post_translate(sx * d * f * k, sy * d * f * k).post_concat(last);
+                let m = pen(i, tr, w, h);
+                if spec.stroke_width > 0.0 {
+                    pm.stroke_path(&us[i].path, &solid(col), &stroke, tr, m.as_ref());
+                }
+                pm.fill_path(&us[i].path, &solid(col), FillRule::Winding, tr, m.as_ref());
+            }
+        }
+    }
+    if spec.stroke_width > 0.0 {
+        for &i in which {
+            if poses[i].alpha > 0.0 {
+                pm.stroke_path(&us[i].path, &solid(color(&spec.stroke_color, poses[i].alpha)), &stroke, place(i).post_concat(last), pen(i, place(i).post_concat(last), w, h).as_ref());
+            }
+        }
+    }
+    for &i in which {
         let p = poses[i];
         if p.alpha <= 0.0 {
             continue;
         }
         if p.split > 0.0 {
             for (c, s) in [("#ff0044", -1.0), ("#00e5ff", 1.0)] {
-                pm.fill_path(&us[i].path, &solid(color(c, p.alpha * 0.7)), FillRule::Winding, place(i).post_translate(p.split * s * k, 0.0), None);
+                pm.fill_path(&us[i].path, &solid(color(c, p.alpha * 0.7)), FillRule::Winding, place(i).post_translate(p.split * s * k, 0.0).post_concat(last), None);
             }
         }
         let lit = spec.word_times.get(us[i].word).is_some_and(|&wt| local >= wt && spec.word_times.get(us[i].word + 1).is_none_or(|&nx| local < nx));
@@ -645,16 +826,40 @@ pub fn render(spec: &TextSpec, l: &Layout, local: Ticks, dur: Ticks, w: u32, h: 
                 None => solid(color(&spec.color, p.alpha)),
             }
         };
-        pm.fill_path(&us[i].path, &paint, FillRule::Winding, place(i), pen(i, place(i), w, h).as_ref());
+        pm.fill_path(&us[i].path, &paint, FillRule::Winding, place(i).post_concat(last), pen(i, place(i).post_concat(last), w, h).as_ref());
+    }
+    };
+    let special = |i: &usize| poses[*i].bx.max(poses[*i].by) * k >= 0.6 || poses[*i].tear * k >= 0.6;
+    let (odd, plain): (Vec<usize>, Vec<usize>) = (0..n).filter(|&i| poses[i].alpha > 0.0).partition(special);
+    body(&mut pm, &plain, Transform::identity());
+    for i in odd {
+        let p = poses[i];
+        let (rx, ry) = (p.bx * k * 0.5, p.by * k * 0.5);
+        // Very soft letters are drawn small: nobody can see the difference, and it is much faster.
+        let (qx, qy) = ((rx / 4.0).max(1.0), (ry / 4.0).max(1.0));
+        let z = p.sx.abs().max(p.sy.abs()).max(1.0);
+        let pad = (spec.stroke_width as f32 + spec.extrude as f32 + p.split + p.tear) * k * z + 3.0;
+        let Some(b) = us[i].path.bounds().transform(place(i)) else { continue };
+        let (ex, ey) = (pad + rx * 3.0, pad + ry * 3.0);
+        let (x0, y0) = ((b.left() - ex).max(-ex).floor(), (b.top() - ey).max(-ey).floor());
+        let (x1, y1) = ((b.right() + ex).min(w as f32 + ex).ceil(), (b.bottom() + ey).min(h as f32 + ey).ceil());
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let Some(mut s) = Pixmap::new(((x1 - x0) / qx).ceil() as u32, ((y1 - y0) / qy).ceil() as u32) else { continue };
+        body(&mut s, &[i], Transform::from_translate(-x0, -y0).post_scale(1.0 / qx, 1.0 / qy));
+        if p.tear > 0.0 {
+            rip(&mut s, p.tear * k, k, (i as u32) * 7 + (t * 10.0) as u32 * 1000);
+        }
+        box_blur(&mut s, (rx / qx).round() as usize, (ry / qy).round() as usize);
+        pm.draw_pixmap(0, 0, s.as_ref(), &PixmapPaint { quality: if qx * qy > 1.0 { tiny_skia::FilterQuality::Bilinear } else { tiny_skia::FilterQuality::Nearest }, ..Default::default() }, Transform::from_row(qx, 0.0, 0.0, qy, x0, y0), None);
     }
     for (a, p) in [(ai, if appear { 1.0 } else { pin }), (ao, pout)] {
         if p >= 1.0 {
             continue;
         }
         let p = p.clamp(0.0, 1.0) as f32;
-        if a.kind == "blur" {
-            box_blur(&mut pm, ((1.0 - p) * 30.0 * a.amount as f32 * k) as usize);
-        } else if a.kind == "wipe" {
+        if a.kind == "wipe" {
             wipe(&mut pm, base, b, p, l.rtl);
         }
     }
@@ -670,7 +875,10 @@ fn wipe(pm: &mut Pixmap, base: Transform, b: Rect, p: f32, rtl: bool) {
     let cover: Vec<f32> = (0..w).map(|x| { let d = if rtl { x1 - x as f32 } else { x as f32 - x0 }; ((edge - d) / soft).clamp(0.0, 1.0) }).collect();
     for row in pm.data_mut().chunks_mut(w * 4) {
         for (px, c) in row.chunks_mut(4).zip(&cover) {
-            px.iter_mut().for_each(|v| *v = (*v as f32 * c) as u8);
+            // The edge is lit while it travels.
+            let lit = c * (1.0 - c) * 3.0;
+            let a = px[3] as f32 * c;
+            px.iter_mut().for_each(|v| *v = (*v as f32 * c * (1.0 + lit)).min(a) as u8);
         }
     }
 }
@@ -692,14 +900,14 @@ fn round_rect(l: f32, t: f32, r: f32, b: f32, rad: f32) -> Option<Path> {
 }
 
 /// Three box passes approximate a gaussian.
-fn box_blur(pm: &mut Pixmap, r: usize) {
-    if r == 0 {
+fn box_blur(pm: &mut Pixmap, rx: usize, ry: usize) {
+    if rx + ry == 0 {
         return;
     }
     let (w, h) = (pm.width() as usize, pm.height() as usize);
     let mut a = pm.data().to_vec();
     let mut b = vec![0u8; a.len()];
-    let pass = |src: &[u8], dst: &mut [u8], n: usize, m: usize, step: usize, line: usize| {
+    let pass = |src: &[u8], dst: &mut [u8], r: usize, n: usize, m: usize, step: usize, line: usize| {
         let win = (2 * r + 1) as u32;
         for j in 0..m {
             let at = |i: usize| (j * line + i * step) * 4;
@@ -711,7 +919,7 @@ fn box_blur(pm: &mut Pixmap, r: usize) {
             }
             for i in 0..n {
                 for c in 0..4 {
-                    dst[at(i) + c] = (sum[c] / win) as u8;
+                    dst[at(i) + c] = ((sum[c] + win / 2) / win) as u8;
                     if i + r + 1 < n {
                         sum[c] += src[at(i + r + 1) + c] as u32;
                     }
@@ -723,8 +931,8 @@ fn box_blur(pm: &mut Pixmap, r: usize) {
         }
     };
     for _ in 0..3 {
-        pass(&a, &mut b, w, h, 1, w);
-        pass(&b, &mut a, h, w, w, 1);
+        pass(&a, &mut b, rx, w, h, 1, w);
+        pass(&b, &mut a, ry, h, w, w, 1);
     }
     pm.data_mut().copy_from_slice(&a);
 }
@@ -848,16 +1056,20 @@ mod tests {
     }
     #[test]
     fn every_animation_starts_hidden_and_ends_at_rest() {
-        let still = { let s = spec("مرحبا Hi"); render(&s, &layout(&s, 1920.0), TPS, TPS * 3, 480, 270) };
+        let still = { let s = spec("مرحبا Hi"); render(&s, &layout(&s, 1920.0), TPS, TPS * 3, (None, None), 480, 270) };
         assert!(ink(&still) > 500);
-        for k in ["fade", "slide_up", "slide_down", "slide_side", "pop", "zoom", "typewriter", "blur", "spin", "drop", "wipe", "explode", "glitch", "write"] {
+        for k in ANIMS {
             for u in ["all", "word", "char"] {
                 let mut s = spec("مرحبا Hi");
-                s.anim_in = TextAnim { kind: k.into(), unit: u.into(), duration: TPS, ..Default::default() };
+                s.anim_in = TextAnim { kind: k.to_string(), unit: u.into(), duration: TPS, ..Default::default() };
                 let l = layout(&s, 1920.0);
-                let a = ink(&render(&s, &l, 0, TPS * 3, 480, 270));
-                assert!(a < ink(&still) / 2 || k == "glitch", "{k}/{u} shows {a} at start");
-                assert_eq!(render(&s, &l, TPS * 2, TPS * 3, 480, 270).data(), still.data(), "{k}/{u}");
+                let a = ink(&render(&s, &l, 0, TPS * 3, (None, None), 480, 270));
+                assert!(a < ink(&still) / 2 || *k == "glitch", "{k}/{u} shows {a} at start");
+                assert_eq!(render(&s, &l, TPS * 2, TPS * 3, (None, None), 480, 270).data(), still.data(), "{k}/{u}");
+                // Keyframes drive the same movement: half way is half way, whenever it comes.
+                let auto = render(&s, &l, TPS / 2, TPS * 3, (None, None), 480, 270);
+                assert_eq!(render(&s, &l, TPS / 2, TPS * 3, (Some(0.5), None), 480, 270).data(), auto.data(), "{k}/{u}");
+                assert!(ink(&auto) > 0, "{k}/{u} is empty half way");
             }
         }
     }

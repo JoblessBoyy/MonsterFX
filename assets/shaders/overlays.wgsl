@@ -304,3 +304,27 @@ let p = (uv - 0.5) * asp(); let t = u.time * speed; var v = 0.0; for (var i = 0;
 //# speed|Speed|0|4|1
 //# contrast|Contrast|0.5|4|2
 let p = (uv - 0.5) * asp(); let t = u.time * speed; let w = p.x * 3.2 + 0.9 * noise(vec2f(p.y * 1.1 + t * 0.25, t * 0.3)) + 0.5 * noise(vec2f(p.x * 2.0, p.y * 0.8 - t * 0.4)); let a = fbm(vec2f(w, p.y * 0.35 + t * 0.15)); let b = fbm(vec2f(w * 2.3 + 7.0, p.y * 0.25 - t * 0.1)); let e = pow(sat1(1.0 - abs(a - 0.5) * 5.0), 3.0); let v = pow(sat1(a * 1.5 - 0.2), contrast) * 0.8 + e * 0.7; return vec4f(color * v * (0.35 + b) + color2 * pow(b, 3.0) * 1.1 * sat1(v + 0.15), 1.0);
+//@ monster_claws|Monster Claws|Glitch|light|blend=screen|slash,scratch,violet,beat,monster
+//# color|Color|color|#a855f7
+//# speed|Slashes per second|0.1|4|0.8
+//# size|Size|0.3|2|1
+//# rough|Roughness|0|1|0.6
+let n0 = floor(u.time * speed); let t = fract(u.time * speed); let r = h22(vec2f(n0 + 3.0, 7.0)); let p = (uv - 0.5 - (r - 0.5) * vec2f(0.5, 0.3)) * asp() / size; let q = rot((r.x - 0.5) * 1.8 + 0.5) * p; var v = 0.0; var h = 0.0; for (var i = 0; i < 4; i++) { let n = f32(i) - 1.5; let len = 0.42 - abs(n) * 0.06; let y1 = -len + 2.0 * len * sat1(t * 9.0 - f32(i) * 0.25); let x0 = n * 0.13 + 0.1 * q.y * q.y * sign(n) + (noise(vec2f(q.y * 40.0, n + n0)) - 0.5) * 0.016 * rough; let ta = pow(sat1(1.0 - abs(q.y) / len), 0.6); let d = abs(q.x - x0) - 0.016 * ta; let on = step(-len, q.y) * step(q.y, y1); v = max(v, on * smoothstep(0.004, -0.002, d) * ta); h = max(h, on * exp(-max(d, 0.0) * 26.0) * ta); } let f = pow(1.0 - t, 1.8); let c = (mix(color, vec3f(1.0), 0.75) * v + color * h * 0.75) * f; return vec4f(c, sat1(max(v, h) * f));
+//@ monster_static|Monster Static|Glitch|light|blend=screen|violet,blocks,noise,signal,monster
+//# color|Color A|color|#8b5cf6
+//# color2|Color B|color|#22d3ee
+//# amount|Amount|0|1|0.4
+//# speed|Speed|1|30|12
+let fr = floor(u.time * speed); let row = floor(uv.y * 54.0); let a = h21(vec2f(row, fr)); let w = h22(vec2f(row * 3.0, fr + 5.0)); let on = step(1.0 - amount * 0.22, a) * step(w.x - 0.05, uv.x) * step(uv.x, w.x + w.y * 0.5); let cell = h21(floor(uv * vec2f(160.0, 108.0)) + fr); let band = exp(-abs(uv.y - fract(u.time * 0.21)) * 26.0) * 0.35 * amount * (0.5 + 0.5 * h21(vec2f(floor(uv.y * 540.0), fr))); let c = mix(color, color2, step(0.5, w.y)) * on * (0.35 + 0.65 * cell) + color * band; return vec4f(c, sat1(max(c.r, max(c.g, c.b))));
+//@ torn_frame|Torn Paper Frame|Film Borders|medium|blend=normal|rough,paper,edge,scrapbook,monster
+//# color|Paper|color|#efe9dd
+//# size|Width|0.01|0.3|0.07
+//# rough|Roughness|0|1|0.6
+//# speed|Changes per second|0|12|4
+let fr = floor(u.time * speed) * 3.7; let p = uv * asp(); let j = vec2f(fbm(vec2f(p.y * 5.0, fr)), fbm(vec2f(p.x * 5.0, fr + 9.0))) - 0.5; let j2 = vec2f(noise(vec2f(p.y * 60.0, fr)), noise(vec2f(p.x * 60.0, fr + 5.0))) - 0.5; let e = min(uv, 1.0 - uv) * asp() - (j * 0.16 + j2 * 0.02) * rough; let d = min(e.x, e.y); let m = smoothstep(size + 0.002, size - 0.002, d); let sh = smoothstep(size + 0.05, size, d) * 0.45 * (1.0 - m); let g = 0.9 + 0.14 * fbm(p * 24.0) - 0.1 * smoothstep(size - 0.02, size, d); return vec4f(color * g * m, max(m, sh));
+//@ stock_paper_wall|Lit Paper Wall|Stock Scenes|medium|blend=normal|bright,warm,vintage,texture,lyrics
+//# color|Light|color|#fff6ea
+//# color2|Edges|color|#8a4f38
+//# light|Light|0.3|1.5|1
+//# speed|Speed|0|4|1
+let p = (uv - 0.5) * asp(); let t = u.time * speed; let l = p - vec2f(0.1 * sin(t * 0.4), 0.06 * cos(t * 0.31)); let v = exp(-dot(l, l) * 2.6) * (0.95 + 0.05 * noise(vec2f(t * 5.0, 1.0))); let st = smoothstep(0.35, 0.8, fbm(p * 2.2 + 4.0)) * 0.3 * (1.0 - v); let fold = abs(fbm(p * vec2f(1.3, 2.1) + 11.0) - 0.5); let cr = smoothstep(0.02, 0.0, fold) * 0.12; let fib = fbm(p * vec2f(60.0, 46.0)) - 0.5; var c = mix(color2 * 0.45, color * 0.9, smoothstep(0.1, 0.95, v)) * (1.0 - st) - cr; c *= (1.0 + 0.16 * fib) * light * (1.0 - 0.1 * smoothstep(0.3, 0.7, fbm(p * 3.1))); return vec4f(clamp(c, vec3f(0.0), vec3f(1.0)), 1.0);

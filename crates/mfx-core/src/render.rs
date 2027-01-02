@@ -379,6 +379,8 @@ impl Renderer {
             (_, Some(x)) if t >= c.end() - x.duration && !tr.clips.get(ci + 1).is_some_and(|n| n.start == c.end() && n.transition_in.is_some()) => (x, 1.0 - (c.end() - t) as f64 / x.duration as f64, Some(c), None),
             _ => return None,
         };
+        let edge = if a.is_some_and(|a| a.id == c.id) { "out" } else { "in" };
+        let prog = c.keyed(&format!("{edge}.progress"), t - c.start).unwrap_or(prog).clamp(0.0, 1.0);
         let def = fx::transition(&tn.kind)?;
         let full = |s: &mut Self, c: Option<&Clip>| match c {
             Some(c) => match s.layer(cx, c, t, depth, taps) {
@@ -392,7 +394,7 @@ impl Renderer {
             res: [cx.w as f32, cx.h as f32],
             time: secs(t - c.start) as f32,
             k: 1.0,
-            p: fx::pack(&def.params, &tn.params, |_| None),
+            p: fx::pack(&def.params, &tn.params, |k| c.keyed(&format!("{edge}.{k}"), t - c.start)),
             pass_ix: 0.0,
             frame: cx.fps.ticks_to_frame(t).rem_euclid(1000) as f32,
             progress: prog as f32,
@@ -578,10 +580,18 @@ impl Renderer {
                 Some(self.pass("place", lw, lh, &p, &tex, &d))
             }
             Content::Text { text } => {
-                let js = serde_json::to_string(text).unwrap_or_default();
                 let local = t - c.start;
-                let st = text::state_key(text, local, c.duration);
-                let key = fnv(format!("text|{js}|{lw}x{lh}|{st}|{}", c.duration).as_bytes());
+                let mut text = text.clone();
+                for (k, v) in &c.keyframes {
+                    if let Some(x) = k.strip_prefix("text.").and_then(|n| text.num_mut(n)).filter(|_| !v.is_empty()) {
+                        *x = eval_keys(v, local);
+                    }
+                }
+                let text = &*text;
+                let prog = (c.keyed("text.in", local), c.keyed("text.out", local));
+                let js = serde_json::to_string(text).unwrap_or_default();
+                let st = text::state_key(text, local, c.duration, prog);
+                let key = fnv(format!("text|{js}|{lw}x{lh}|{st}|{}|{prog:?}", c.duration).as_bytes());
                 if let Some(x) = self.uploads.get_mut(&key) {
                     x.1 = self.clock;
                     return Some(x.0.clone());
@@ -592,13 +602,19 @@ impl Renderer {
                     self.layouts.clear();
                 }
                 let l = self.layouts.entry(lk).or_insert_with(|| Arc::new(text::layout(text, fw))).clone();
-                let pm = text::render(text, &l, local, c.duration, lw, lh);
+                let pm = text::render(text, &l, local, c.duration, prog, lw, lh);
                 Some(self.upload(key, lw, lh, pm.data()))
             }
             Content::Overlay { overlay_id, params } => {
                 let def = fx::overlay(overlay_id)?;
                 let time = secs(c.source_time(t)) as f32;
-                Some(self.generate(def, params, time, cx.fps.ticks_to_frame(t).rem_euclid(1000) as f32, lw, lh))
+                let mut params = params.clone();
+                for (k, v) in &c.keyframes {
+                    if let Some(n) = k.strip_prefix("overlay.").filter(|_| !v.is_empty()) {
+                        params.insert(n.into(), Param::Num(eval_keys(v, t - c.start)));
+                    }
+                }
+                Some(self.generate(def, &params, time, cx.fps.ticks_to_frame(t).rem_euclid(1000) as f32, lw, lh))
             }
             Content::Solid { color } => {
                 let c = fx::parse_color(color).unwrap_or([0.0; 3]);
@@ -632,7 +648,7 @@ impl Renderer {
         let bg = self.generate(fx::overlay("bg_gradient").unwrap(), &p, 3.0, 0.0, cx.w, cx.h);
         let sp = TextSpec { text: s.into(), size: 54.0, weight: 700, ..Default::default() };
         let l = text::layout(&sp, 1080.0 * cx.w as f32 / cx.w.min(cx.h) as f32);
-        let pm = text::render(&sp, &l, TPS, TPS * 2, cx.w, cx.h);
+        let pm = text::render(&sp, &l, TPS, TPS * 2, (None, None), cx.w, cx.h);
         let tx = self.upload(fnv(format!("label|{s}|{}x{}", cx.w, cx.h).as_bytes()), cx.w, cx.h, pm.data());
         self.pass("composite", cx.w, cx.h, &[1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.85, 0.0, 1.0, 0.0], &tx, &bg)
     }
